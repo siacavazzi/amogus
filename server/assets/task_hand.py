@@ -35,6 +35,9 @@ PRIORITY_MIN_SAMPLE = 4     # no change until this many have ended
 PRIORITY_ADJUST_EVERY = 3   # and at most one change per this many
 FIRST_PRIORITY_SECONDS = (45, 75)
 NEXT_PRIORITY_SECONDS = (90, 150)
+# A Rally task waiting behind a Priority task the crewmate already holds is dropped if fewer than
+# this many seconds of the Rally are left when their own one ends.
+RALLY_MIN_SECONDS = 15
 FAKE_TASK_MAX_CHARS = 200
 LOCATION_MAX_CHARS = 80
 
@@ -168,17 +171,28 @@ def count(game, key):
         stats[key] = stats.get(key, 0) + 1
 
 
-def give_priority(game, player, task, fake=False):
+def give_priority(game, player, task, fake=False, seconds=None):
     task = _stamp(game, task)
     if fake:
         task['is_fake'] = True
-    task['seconds'] = priority_seconds(game)
+    task['seconds'] = seconds or priority_seconds(game)
     task['time_left'] = task['seconds']
     if not fake:
         count(game, 'priority_given')
     player.priority = task
     player.next_priority_in = None
     return task
+
+
+def give_rally(game, player, task):
+    """A Rally task. A crewmate already on a Priority task keeps it, and the Rally task arrives as
+    soon as that one ends, with whatever is left of the Rally's time. Replacing it on the spot
+    would tell them an intruder just played a card on them."""
+    if player.priority:
+        player.rally_pending = {'task': task, 'left': priority_seconds(game)}
+        return False
+    give_priority(game, player, task)
+    return True
 
 
 def end_priority(player, game=None, finished=False):
@@ -191,6 +205,10 @@ def end_priority(player, game=None, finished=False):
     player.priority = None
     player.priority_idle = 0
     player.next_priority_in = random.randint(*NEXT_PRIORITY_SECONDS)
+    pending = getattr(player, 'rally_pending', None)
+    player.rally_pending = None
+    if game is not None and pending and pending['left'] >= RALLY_MIN_SECONDS:
+        give_priority(game, player, pending['task'], seconds=pending['left'])
 
 
 def hand_state(game, player):
@@ -247,6 +265,9 @@ def priority_tick(game):
     changed = []
     for player in eligible_crew(game):
         if player.priority:
+            pending = getattr(player, 'rally_pending', None)
+            if pending:
+                pending['left'] -= 1
             player.priority['time_left'] = player.priority.get('time_left', PRIORITY_SECONDS) - 1
             if player.priority['time_left'] <= 0:
                 end_priority(player, game, finished=False)

@@ -221,6 +221,42 @@ class TaskHandTests(SocketGameTestCase):
             self.assertEqual('Yard', player.priority['location'])
             self.assertFalse(player.priority.get('is_fake'))
 
+    def test_rally_waits_behind_a_priority_task_the_crewmate_already_has(self):
+        clients, room, ids, game = self.start()
+        intruder = self.intruders(game)[0]
+        busy, late, free = self.crew(game)[:3]
+        task_hand.give_priority(game, busy, {'task': 'Own job', 'location': 'Kitchen'})
+        task_hand.give_priority(game, late, {'task': 'Slow job', 'location': 'Hall'})
+        own = busy.priority['assignment_id']
+        card = self.inject_card(game, intruder, 'Rally', requires_input=True)
+        with patch.object(game, 'round_seconds', return_value=90):
+            self.emit_as(clients, ids, intruder, 'play_card', {'card_id': card.id, 'extra_data': {'location': 'Yard'}})
+        self.assertEqual('Yard', free.priority['location'])
+        # Nothing on the busy phones changes when the card is played.
+        self.assertEqual(own, busy.priority['assignment_id'])
+        self.assertEqual('Hall', late.priority['location'])
+
+        # Ten seconds later the busy crewmate finishes their own: the Rally task comes straight in,
+        # with what is left of the Rally's time.
+        late.priority['time_left'] = 999
+        for _ in range(10):
+            with game.state_lock:
+                task_hand.priority_tick(game)
+        self.complete(clients, ids, game, busy, own)
+        self.assertEqual('Yard', busy.priority['location'])
+        self.assertEqual(task_hand.PRIORITY_SECONDS - 10, busy.priority['time_left'])
+        self.assertIsNone(busy.rally_pending)
+
+        # The other one is still on theirs when the Rally runs out: it never arrives.
+        for _ in range(task_hand.PRIORITY_SECONDS):
+            with game.state_lock:
+                task_hand.priority_tick(game)
+        late.priority['time_left'] = 1
+        with game.state_lock:
+            task_hand.priority_tick(game)
+        self.assertIsNone(late.priority)
+        self.assertIsNone(late.rally_pending)
+
     def test_rally_is_dealt_only_with_a_lone_intruder(self):
         clients, room, ids, game = self.start()
         game.round_intruder_count = 1

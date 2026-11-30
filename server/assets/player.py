@@ -173,6 +173,7 @@ class Player:
         self.round_tasks_done = 0
         self.last_task_location = None
         self.stolen = None
+        self.rally_pending = None  # a Rally task waiting for this crewmate's Priority task to end
 
     @property
     def task(self):

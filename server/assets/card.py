@@ -369,8 +369,8 @@ class Card:
             if not task:
                 continue
             given.add(task.get('task'))
-            task_hand.give_priority(self.game, target, task)
-            task_hand.emit_hand(self.game, target)
+            if task_hand.give_rally(self.game, target, task):
+                task_hand.emit_hand(self.game, target)
         if not given:
             send_message_to_player(self.socket, player, f"There are no tasks in {location}. Keep the card.")
             return False
