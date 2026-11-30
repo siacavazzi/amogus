@@ -308,7 +308,7 @@ function LobbyPage() {
                             <ul className="sg-home__learn">
                                 <li><GraduationCap size={22} /> <span><b>{t('Crew basics')}</b> {t('Tasks and slide-to-complete')}</span></li>
                                 <li><Megaphone size={22} /> <span><b>{t('Meetings')}</b> {t('When to call one and how voting works')}</span></li>
-                                <li><Zap size={22} /> <span><b>{t('Intruder tools')}</b> {t('Log a kill, open the vent and play your cards')}</span></li>
+                                <li><Zap size={22} /> <span><b>{t('Intruder tools')}</b> {t('Log a kill and play cards from your hand')}</span></li>
                             </ul>
                             <a href={tutorialHref} className="sg-btn sg-btn-blue">{t('Start tutorial')}</a>
                             <button type="button" className="sg-btn sg-btn-flat" onClick={handleSkipTutorialPrompt}>{t('Skip for now')}</button>

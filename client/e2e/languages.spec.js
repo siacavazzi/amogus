@@ -62,7 +62,7 @@ test('phones in seven languages play a round with an English host', async ({ bro
         await snap(phone, '3-role');
         await release();
         await phone.getByText(say(phone, 'Got it')).click();
-        const vent = phone.getByText(say(phone, 'ENTER VENT'), { exact: true });
+        const vent = phone.getByTestId('active-effects');
         const meeting = phone.getByText(say(phone, 'CALL MEETING'), { exact: true });
         await expect(vent.or(meeting)).toBeVisible();
         if (await vent.isVisible()) intruder = phone;

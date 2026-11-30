@@ -145,6 +145,7 @@ class Card:
                 if self.time_left <= 0:
                     if self.action == 'Area Denial' and self.game.denied_location == self.location:
                         self.game.denied_location = None
+                        self.game.emit_to_room('active_denial', 'none')
                     self.card_deck.active_cards.remove(self)
                     self.game.revision += 1
                     self.card_deck.emit_active_cards()
@@ -162,6 +163,7 @@ class Card:
                 if self.time_left <= 0:
                     if self.action == 'Area Denial' and self.game.denied_location == self.location:
                         self.game.denied_location = None
+                        self.game.emit_to_room('active_denial', 'none')
                     self.card_deck.active_cards.remove(self)
                     self.card_deck.emit_active_cards()
                     return
@@ -200,6 +202,8 @@ class Card:
                 self.game.speaker.play_sound('sus')
                 self.game.denied_location = self.location
                 self.card_deck.active_cards.append(self)
+                # Every phone locks that area's tasks now, not when it next asks for the room.
+                self.game.emit_to_room('active_denial', self.location)
                 self.notify_intruders(player)
             else:
                 remove_card = False

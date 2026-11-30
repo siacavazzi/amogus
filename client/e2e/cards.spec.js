@@ -53,7 +53,7 @@ test('taunt, fake task, EMP and self report reach the other phones', async ({ br
     for (const phone of crew) await expect(phone.getByText('Devices down'), phone.person).toBeVisible();
     for (const phone of crew) await expect(phone.getByText('Devices down'), phone.person).toBeHidden({ timeout: 90000 });
 
-    // Self report: the intruder calls a meeting from the vent.
+    // Self report: the intruder calls a meeting with a card.
     await h.playCard(intruder, 'Emergency Meeting');
     for (const phone of phones) await expect(phone.getByText('EMERGENCY'), phone.person).toBeVisible();
     await expect(reactor.getByText(/called it/)).toBeVisible();
@@ -73,9 +73,14 @@ test('area denial locks the denied room and keeps new tasks out of it', async ({
 
     await h.openVent(intruder);
     await h.playCard(intruder, 'Area Denial');
-    const effect = intruder.getByText('Active Effects').locator('..');
-    await expect(effect).toContainText('Area Denial');
-    const denied = (await effect.locator('.sg-effect__text').last().textContent()).trim();
+    const effect = intruder.getByTestId('active-effect').filter({ hasText: 'Area Denial' });
+    await expect(effect).toBeVisible();
+    const denied = (await effect.locator('.sg-fx__where').textContent()).trim();
+
+    // Every crew phone locks that room's tasks right away, with nobody tapping anything.
+    for (const phone of crew) {
+        await expect(phone.locator('[data-testid="hand-task"]:not(.is-locked)').getByTestId('task-location').getByText(denied, { exact: true }), phone.person).toHaveCount(0);
+    }
 
     // Tasks already in that room lock, and every task dealt while it's active is somewhere else.
     const worker = crew[0];

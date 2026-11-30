@@ -443,16 +443,15 @@ async function voteOutIntruder(caller, phones, intruder) {
     for (const phone of phones) await expect(phone.getByText('Crewmates Win!')).toBeVisible({ timeout: 30000 });
 }
 
-// The round screen's top button: CALL MEETING for crewmates, ENTER VENT for intruders.
+// The top of the round screen: CALL MEETING for crewmates, the active-effects strip for intruders.
 function roundButton(page) {
-    return page.getByText(/^(CALL MEETING|ENTER VENT)$/);
+    return page.getByText(/^CALL MEETING$/).or(page.getByTestId('active-effects'));
 }
 
-// The intruder taps ENTER VENT; playCard then picks a card by name, flicking through the
-// hand, and taps it the way a thumb would.
+// Intruders play cards straight from their hand now (the vent is gone outside the tutorial),
+// so this only checks the hand is up.
 async function openVent(intruder) {
-    await intruder.getByText('ENTER VENT').click();
-    await expect(intruder.getByText('Vent network active')).toBeVisible();
+    await expect(intruder.getByTestId('active-effects')).toBeVisible();
 }
 
 // Tap "Got it" on a message dialog if one is up (card confirmations, taunts, notices).
@@ -461,28 +460,13 @@ async function dismissMessage(page) {
     if (await appears(gotIt, 2500)) await gotIt.click({ timeout: 3000 }).catch(() => {});
 }
 
+// The intruder taps a card in their hand by name, the way a thumb would.
 async function playCard(intruder, action) {
-    const deck = intruder.getByTestId('card-deck');
-    await expect(deck).toBeVisible();
-    const dots = intruder.getByRole('button', { name: /^Go to card/ });
-    const count = Math.max(1, await dots.count());
-    for (let i = 0; i < count; i++) {
-        if (count > 1) await dots.nth(i).click();
-        await sleep(450);
-        const box = await deck.boundingBox();
-        const x = box.x + box.width / 2;
-        const y = box.y + box.height / 2;
-        const shown = await intruder.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest('[data-testid="card-deck"] > *')?.textContent || '', [x, y]);
-        if (!shown.includes(action)) continue;
-        await intruder.mouse.move(x, y);
-        await intruder.mouse.down();
-        await sleep(120);
-        await intruder.mouse.up();
-        // A card without a sheet waits two seconds (the undo window) before it plays.
-        await sleep(2300);
-        return;
-    }
-    throw new Error(`${intruder.person} has no ${action} card`);
+    const card = intruder.getByTestId('hand-card').filter({ hasText: action }).first();
+    if (!(await appears(card, 5000))) throw new Error(`${intruder.person} has no ${action} card`);
+    await card.getByRole('button').first().click();
+    // A card without a sheet waits two seconds (the undo window) before it plays.
+    await sleep(2300);
 }
 
 // Write tasks from a phone's lobby Tasks tab (the host, or anyone once everyone can add tasks).

@@ -36,7 +36,7 @@ test('a latecomer is dealt into the running round with a secret role', async ({ 
     await expect(late.getByText("You're in this round")).toBeVisible();
     const lateIsIntruder = (await h.revealAllRoles([late])).length === 1;
     await expect(h.roundButton(late)).toBeVisible();
-    await expect(late.getByText(lateIsIntruder ? 'ENTER VENT' : 'CALL MEETING')).toBeVisible();
+    await expect(lateIsIntruder ? late.getByTestId('active-effects') : late.getByText('CALL MEETING')).toBeVisible();
 
     // A late intruder's teammates hear who joined them; crew phones get no such message.
     if (lateIsIntruder) {

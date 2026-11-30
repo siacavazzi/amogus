@@ -68,7 +68,7 @@ test('a host who is killed can still start the vote from the dead screen', async
     }
     let caller = await crewCaller(phones, host);
 
-    if (await host.getByText('ENTER VENT').isVisible()) {
+    if (await host.getByTestId('active-effects').isVisible()) {
         // Intruders can't be killed (they don't get I've Been Killed), so an intruder host is
         // voted out instead, and the next meeting finds them on the dead screen.
         await h.callMeeting(caller, phones);

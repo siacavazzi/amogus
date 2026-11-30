@@ -21,13 +21,12 @@ test('one phone can run a test game and switch roles', async ({ browser }) => {
     await switchRole();
     await expect(solo.getByText(/Test game · /)).not.toHaveText(before);
 
-    // As the intruder: ENTER VENT opens the vent with a hand of cards. As crew: CALL MEETING.
+    // As the intruder: a hand of cards and the active-effects strip. As crew: CALL MEETING.
     if (!/Intruder/.test(await solo.getByText(/Test game · /).textContent())) await switchRole();
     await expect(solo.getByText('Test game · Intruder')).toBeVisible();
     await expect(solo.getByText('CALL MEETING')).toHaveCount(0);
     await h.openVent(solo);
-    await expect(solo.getByTestId('card-deck')).toBeVisible();
-    await solo.getByText('Close vent', { exact: false }).click();
+    await expect(solo.getByTestId('hand-card').first()).toBeVisible();
     await switchRole();
     await expect(solo.getByText('CALL MEETING')).toBeVisible();
 

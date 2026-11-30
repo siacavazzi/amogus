@@ -12,7 +12,7 @@ function roleFontSize(label) {
 
 // Role reveal. Both roles see the same blue screen and hold the card to peek; letting go
 // hides it again, so nobody reads a role over a shoulder. Intruders also see which cards
-// they hold, since most never found them in the vent on their own.
+// they hold, so they know to look for them in their hand.
 export function RoleReveal({ title, sus, otherIntruders = [], cards = [], onClose }) {
   const [peeking, setPeeking] = useState(false);
   const [seen, setSeen] = useState(false);
@@ -81,7 +81,7 @@ export function RoleReveal({ title, sus, otherIntruders = [], cards = [], onClos
               </span>
               {sus && cards.length > 0 && (
                 <span data-testid="role-cards" style={{ fontWeight: 700, fontSize: 13, opacity: 0.75, padding: '0 14px', lineHeight: 1.3 }}>
-                  {t('Your cards: {cards}. Tap ENTER VENT to play them.', { cards: listCardNames(cards) })}
+                  {t('Your cards: {cards}. They sit in your hand: tap one to play it.', { cards: listCardNames(cards) })}
                 </span>
               )}
             </span>

@@ -168,6 +168,8 @@ export const createMockContextValue = (overrides = {}) => {
         setTaskEntry: jest.fn(),
         handState: null,
         swapTask: jest.fn().mockResolvedValue(true),
+        clearStolen: jest.fn().mockResolvedValue(true),
+        clearTaskCompletionError: jest.fn(),
         selectTask: jest.fn(),
         intrudersLeft: null,
         tasksStolenAt: 0,

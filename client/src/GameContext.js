@@ -523,6 +523,21 @@ export default function GameContext({ children }) {
         }
     }, [connected, playerState, roundId, running, task, requestRoomState, roomCode, applyRoomSnapshot, reclaimSeat]);
 
+    // The intruder puts away the tasks they stole (they also go at the next meeting).
+    const clearStolen = useCallback(async () => {
+        const socket = socketRef.current;
+        const playerId = playerState?.player_id || localStorage.getItem('player_id');
+        if (!socket?.connected) return false;
+        try {
+            const response = await emitVolatileWithAck(socket, 'clear_stolen', { player_id: playerId }, SOCKET_COMMAND_TIMEOUT_MS);
+            return response?.ok === true;
+        } catch (error) {
+            return false;
+        }
+    }, [playerState]);
+
+    const clearTaskCompletionError = useCallback(() => setTaskCompletionError(null), []);
+
     // Trade one task in the hand for a new one (needs a swap, earned from Priority tasks).
     const swapTask = useCallback(async (assignment) => {
         const socket = socketRef.current;
@@ -1126,6 +1141,11 @@ export default function GameContext({ children }) {
                     return typeof item === 'string' ? JSON.parse(item) : item;
                 });
                 setActiveCards(parsedData);
+                // Belt and braces for the locked area: the list of effects is the truth,
+                // so a phone never keeps showing a lock that has ended (or misses a new one).
+                const denial = parsedData.find((card) => card?.action === 'Area Denial'
+                    && card.location && !(typeof card.time_left === 'number' && card.time_left <= 0));
+                setDeniedLocation(denial ? denial.location : undefined);
             } catch (error) {
                 console.error("Failed to parse active cards data:", error);
             }
@@ -1300,6 +1320,7 @@ export default function GameContext({ children }) {
         setTask,
         handState,
         swapTask,
+        clearStolen,
         selectTask,
         intrudersLeft,
         tasksStolenAt,
@@ -1359,6 +1380,7 @@ export default function GameContext({ children }) {
         completeTask,
         taskCompletionPending,
         taskCompletionError,
+        clearTaskCompletionError,
         sessionMoved,
         reclaimSeat,
         sendAsPlayer,
@@ -1400,6 +1422,7 @@ export default function GameContext({ children }) {
         task,
         handState,
         swapTask,
+        clearStolen,
         selectTask,
         intrudersLeft,
         tasksStolenAt,
@@ -1434,6 +1457,7 @@ export default function GameContext({ children }) {
         completeTask,
         taskCompletionPending,
         taskCompletionError,
+        clearTaskCompletionError,
         sessionMoved,
         reclaimSeat,
         sendAsPlayer,
