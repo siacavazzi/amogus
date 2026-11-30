@@ -429,14 +429,20 @@
 .sg-rh__room { display: grid; gap: 1px; }
 .sg-rh__room small { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; opacity: 0.7; }
 .sg-rh__room b { font-size: 20px; font-weight: 900; letter-spacing: 0.08em; }
-.sg-rh__pill { margin-left: auto; display: grid; justify-items: center; gap: 1px; padding: 7px 16px; border-radius: 18px;
-  background: var(--sg-out); color: #fff; line-height: 1.05; animation: sg-pill-glow 2.4s ease-in-out infinite; }
+.sg-rh__pill { position: relative; margin-left: auto; display: grid; justify-items: center; gap: 1px; padding: 7px 16px; border-radius: 18px;
+  background: var(--sg-out); color: #fff; line-height: 1.05; }
+/* The glow sits on its own layer and only its opacity animates, so the browser can run it off the main
+   thread. Animating box-shadow itself restyled and repainted every phone 60 times a second for the
+   whole round (about 40 ms of CPU each second per phone in Chromium, more in Safari). */
+.sg-rh__pill::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 16px 2px rgba(224, 38, 58, 0.7); opacity: 0; will-change: opacity;
+  animation: sg-pill-glow 2.4s ease-in-out infinite; }
 .sg-rh__pill b { font-size: 18px; font-weight: 900; }
 .sg-rh__pill small { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; opacity: 0.9; }
 .sg-rh__face { width: 50px; height: 50px; border-radius: 50%; overflow: hidden; border: 3px solid #fff; flex-shrink: 0; }
 .sg-rh__face img, .sg-rh__face svg { width: 100%; height: 100%; object-fit: cover; display: block; }
 @keyframes sg-bar-shine { 0% { transform: translateX(-120%); } 50%, 100% { transform: translateX(120%); } }
-@keyframes sg-pill-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(224, 38, 58, 0); } 50% { box-shadow: 0 0 16px 2px rgba(224, 38, 58, 0.7); } }
+@keyframes sg-pill-glow { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 
 .sg-hand { display: grid; gap: 12px; width: 100%; max-width: 36rem; margin: 0 auto; }
 .sg-hand__head { display: flex; align-items: center; justify-content: space-between; }
@@ -505,7 +511,7 @@
   max-width: 34rem; margin: 0 auto; background: #fff; color: var(--sg-ink); border-radius: 18px; padding: 14px 16px;
   font-weight: 800; font-size: 15px; text-align: center; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35); }
 @media (prefers-reduced-motion: reduce) {
-  .sg-rh__fill, .sg-rh__fill::after, .sg-rh__pill, .sg-hand__swaps, .sg-tcard, .sg-tcard__tag, .sg-tcard__swap, .sg-tcard__arm,
+  .sg-rh__fill, .sg-rh__fill::after, .sg-rh__pill, .sg-rh__pill::before, .sg-hand__swaps, .sg-tcard, .sg-tcard__tag, .sg-tcard__swap, .sg-tcard__arm,
   .sg-pri, .sg-pri::after, .sg-hand.is-stolen .sg-tcard, .sg-hand.is-nudged .sg-tcard, .sg-hand.is-stolen .sg-tcard__text, .sg-screen.is-glitching, .sg-slide-meter {
     animation: none !important; transition: none !important; }
 }
