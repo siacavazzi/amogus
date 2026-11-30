@@ -10,6 +10,7 @@ from assets.utils import *
 from assets import task_hand
 
 RALLY_EARLIEST_SECONDS = 60  # Rally can't open a round: the crew hasn't spread out yet
+from assets.spectator import record as record_spectator
 
 CARD_DECK_PRESET_DEFAULT = 'default'
 CARD_DECK_PRESET_CUSTOM = 'custom'
@@ -266,6 +267,16 @@ class Card:
         accepted = remove_card or discarded
         if accepted:
             self.game.stats['cards_played'] += 1
+            target = None
+            if self.action == 'Fake Task':
+                # #80 picks the Fake Task's crewmate on the server, so the phone sends no target.
+                target = getattr(self, 'fake_target', None)
+            elif self.action in ('Taunt Message', 'Steal Tasks') and extra_data:
+                target = self.game.getPlayerById(extra_data.get('target_player_id'))
+            record_spectator(self.game, 'card', player, card=self.action,
+                                    card_location=self.location if self.action == 'Area Denial' else None,
+                                    target_id=target.player_id if target else None,
+                                    target_name=target.username if target else None)
         self.card_deck.emit_active_cards()
         self.game.emit_player_list()
         return accepted
@@ -290,6 +301,7 @@ class Card:
             send_message_to_player(self.socket, player, "Write the fake task first.")
             return False
         target = task_hand.pick_fake_task_target(self.game, task_location)
+        self.fake_target = target  # the spectator feed names who got it (full view only)
         if not target:
             send_message_to_player(self.socket, player, "Every crewmate has a Priority task right now. Keep the card and try again soon.")
             return False
