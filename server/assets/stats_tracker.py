@@ -7,9 +7,10 @@ import logging
 import os
 import re
 import time
-from logging.handlers import RotatingFileHandler
 from threading import Lock
 from uuid import uuid4
+
+from assets.history_store import ArchivingRotatingFileHandler, HistoryStore, event_log_files
 
 
 class StatsTracker:
@@ -22,7 +23,7 @@ class StatsTracker:
         self.events_path = os.path.join(os.path.dirname(storage_path), 'logs', 'gameplay-events.jsonl')
         os.makedirs(os.path.dirname(self.events_path), exist_ok=True)
         self.event_logger = logging.Logger('gameplay_events', level=logging.INFO)
-        handler = RotatingFileHandler(self.events_path, maxBytes=10 * 1024 * 1024,
+        handler = ArchivingRotatingFileHandler(self.events_path, maxBytes=10 * 1024 * 1024,
                                       backupCount=9, encoding='utf-8', delay=True)
         handler.setFormatter(logging.Formatter('%(message)s'))
         self.event_logger.addHandler(handler)
@@ -43,6 +44,7 @@ class StatsTracker:
         }
         self._load()
         self.data['metrics_schema_version'] = 2
+        self.history = self._open_history()
         # A restart does not establish when an unfinished round actually ended.
         for record in self.data['round_history']:
             if record.get('outcome') == 'in_progress':
@@ -55,6 +57,27 @@ class StatsTracker:
         self.record_event('server_started', flush=True)
 
     # ---- persistence ----
+
+    def _open_history(self):
+        """The all-time history (data/history.db). Fills itself from the logs and stats.json the first time."""
+        base = os.path.dirname(self.storage_path)
+        data_dir = os.path.join(base, 'data')
+        try:
+            history = HistoryStore(
+                os.path.join(data_dir, 'history.db'), backup_dir=os.path.join(data_dir, 'backup'),
+                logs_dir=os.path.dirname(self.events_path),
+                export_sources=[(os.path.join(data_dir, 'accounts.db'), 'accounts.db'),
+                                (os.path.join(data_dir, 'player_stats.db'), 'player_stats.db'),
+                                (os.path.join(data_dir, 'groups.json'), 'groups.json'),
+                                (os.path.join(data_dir, 'game_links.json'), 'game_links.json'),
+                                (self.storage_path, 'stats.json'),
+                                (os.path.join(base, 'task_lists'), 'task_lists')])
+            history.backfill(event_log_files(self.events_path),
+                             self.data['completed_games'] + self.data['round_history'])
+            return history
+        except Exception:
+            logging.getLogger('app_logger').exception('History store unavailable')
+            return None
 
     def _load(self):
         if not os.path.exists(self.storage_path):
@@ -161,6 +184,8 @@ class StatsTracker:
         if 'room_code' in record and not re.fullmatch(r'[A-Z0-9]{4}', str(record['room_code'])):
             record['room_code'] = None
         self.event_logger.info(json.dumps(record, ensure_ascii=True, separators=(',', ':')))
+        if self.history is not None:
+            self.history.ingest(record)
         counts = self.data['event_counts']
         counts[event] = counts.get(event, 0) + 1
         if fields.get('reason') and (event.endswith('_rejected') or event in ('reconnect_failed', 'socket_error')):
