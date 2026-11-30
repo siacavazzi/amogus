@@ -55,7 +55,7 @@ The restart timestamp does not prove when play stopped.
 | `room_entered`, `player_joined` | Separate room entry from player registration |
 | `join_rejected` | Closed room, missing room, active round, or missing username |
 | `start_rejected` | Stable reason code and task or player counts at the failed start |
-| `round_started`, `round_host_started`, `round_ended` | Round lifecycle, settings, and outcomes |
+| `round_started`, `round_host_started`, `round_ended` | Round lifecycle, settings, and outcomes. `round_started` carries `repeat_intruders`: how many of the round's intruders were also intruder the round before |
 | `task_completed` | Accepted task completion, with real or fake status and score |
 | `meeting_started`, `card_played`, `meltdown_started` | Accepted gameplay actions |
 | `card_rejected`, `command_rejected` | Failed actions, stale commands, or unavailable effects |
