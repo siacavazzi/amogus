@@ -509,3 +509,5 @@
   .sg-pri, .sg-pri::after, .sg-hand.is-stolen .sg-tcard, .sg-hand.is-nudged .sg-tcard, .sg-hand.is-stolen .sg-tcard__text, .sg-screen.is-glitching, .sg-slide-meter {
     animation: none !important; transition: none !important; }
 }
+/* What's new: icons keep their size next to long lines. */
+.sg-whats-new .sg-home__learn svg { flex: none; }
