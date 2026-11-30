@@ -12,14 +12,14 @@
 // None of this is sent to the server: the phone only remembers which id it has seen.
 import { tk } from './i18n';
 
-// DRAFT for Sam to edit: what reached susparty.com on 2026-11-14.
+// What reaches susparty.com with the Dec 5-6 2026 release (task hand, spectators, fairer intruder picks).
 export const WHATS_NEW = {
-    id: '2026-11-14',
+    id: '2026-12-05',
     items: [
-        tk('Play your last game again with the same tasks, in one tap.'),
-        tk('Share your game link with your group. Next time, everyone lands in the same game.'),
-        tk('Hosts can star their favorite task lists and keep them safe with an account.'),
-        tk('Sus Party now speaks Norwegian and Swedish.'),
-        tk('Voting is smoother, with fewer glitches.'),
+        tk('You now hold three tasks at once. Do them in any order.'),
+        tk('Watch for Priority tasks: finish one in time for an extra point and a swap.'),
+        tk('Intruders have new cards to mess with your tasks.'),
+        tk('Out of the round? Keep watching it live on your phone.'),
+        tk('Everyone gets a fairer turn at being the intruder.'),
     ],
 };
