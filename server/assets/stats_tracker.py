@@ -225,6 +225,8 @@ class StatsTracker:
                 'player_count_at_start': len(game.players),
                 'active_player_count_at_start': sum(bool(getattr(player, 'active', False)) for player in game.players),
                 'intruder_count': getattr(game, 'numIntruders', None),
+                # How many of this round's intruders were intruder last round too (shuffle-style picks)
+                'repeat_intruders': getattr(game, 'repeat_intruder_count', None),
                 'ruleset': getattr(game, 'ruleset', 'standard'),
                 'task_list_code': getattr(game, 'collaborative_task_list_code', None),
                 'task_fingerprint': hashlib.sha256(json.dumps(content, ensure_ascii=True).encode()).hexdigest(),

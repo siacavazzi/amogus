@@ -17,6 +17,7 @@ import time
 from threading import RLock, Thread
 from flask_socketio import emit
 from assets.utils import *
+from assets import intruder_picks
 from assets.scaling import (MAX_CARD_DRAWS_PER_MEETING, SOLO_INTRUDER_STARTING_CARDS, auto_intruder_count,
                             auto_tasks_per_crewmate, late_intruder_odds, late_task_goal_increase,
                             LATE_JOIN_MIN_CREW_LEAD)
@@ -45,6 +46,12 @@ class Game:
         # can send it for that round (see submit_feedback).
         self.last_ended_round = None
         self.players = []
+        # How often each player has been intruder against their fair share, for shuffle-style picks
+        # (assets/intruder_picks.py). Kept across Play Again; dropped with the room.
+        self.intruder_tally = {}
+        # Last round's intruders, to count how many were dealt intruder again (round_started log)
+        self.last_round_intruder_ids = set()
+        self.repeat_intruder_count = None
         # Phones that arrived mid-round. They are kept out of self.players, so no role, vote,
         # meltdown code or win check counts them, and join the lobby when the round ends.
         self.waiting_players = []
@@ -694,7 +701,9 @@ class Game:
         player.late_join = True
         self.players.append(player)
         player.sus = is_intruder
+        intruder_picks.record_late_join(self.intruder_tally, player, odds, is_intruder)
         if player.sus:
+            self.last_round_intruder_ids.add(player.player_id)
             self.numIntruders += 1
             # What Start would have dealt them
             for _ in range(self.starting_hand_size()):
@@ -827,13 +836,18 @@ class Game:
         self.ruleset = 'last_stand' if len(self.players) == 3 and self.numIntruders == 1 else 'standard'
         self.last_stand = False
         random.shuffle(self.players)
+        intruders = intruder_picks.pick(self.players, self.numIntruders, self.intruder_tally)
+        intruder_picks.record_round(self.intruder_tally, self.players, intruders)
+        intruder_ids = {player.player_id for player in intruders}
+        self.repeat_intruder_count = len(intruder_ids & self.last_round_intruder_ids)
+        self.last_round_intruder_ids = intruder_ids
         hand_size = self.starting_hand_size()
-        for i in range(0, self.numIntruders):
-            self.players[i].sus = True
+        for intruder in intruders:
+            intruder.sus = True
             for _ in range(0, hand_size):
                 card = self.card_deck.draw_card()
                 if card:
-                    self.players[i].cards.append(card)
+                    intruder.cards.append(card)
 
         random.shuffle(self.players)
         print("assigning roles...")
@@ -891,6 +905,9 @@ class Game:
     def _reset_locked(self):
         """Clear players and all game state while the room lock is held."""
         self.players = []
+        self.intruder_tally = {}
+        self.last_round_intruder_ids = set()
+        self.repeat_intruder_count = None
         self.waiting_players = []
         self.late_joins = 0
         self.crew_score = 0
