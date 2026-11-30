@@ -795,7 +795,7 @@ function GameConfigPage() {
                 <div className="hs-presets" role="group" aria-label={t('Secret Roles')} data-testid="roles-setting">
                     {[
                         { value: 'off', label: t('Off'), description: t('Just crew and intruders.') },
-                        { value: 'auto', label: t('Hacker and Detective'), description: t('A secret Hacker joins the intruders at 6 to 9 players, a secret Detective joins the crew at 10 to 14, both from 15.') },
+                        { value: 'auto', label: t('Hacker and Detective'), description: t('A secret Hacker joins the intruders from 6 players. From 15, a secret Detective joins the crew too.') },
                     ].map((option) => (
                         <button
                             key={option.value}

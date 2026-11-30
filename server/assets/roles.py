@@ -6,9 +6,15 @@ At round start every phone and the big screen say what is in play ("Among you: 1
 1 hacker"). Who gets a role comes from a fixed table by player count:
 
     3 to 5 players   none
-    6 to 9           Hacker      (crew won 78% of these rounds; aim about 65%)
-    10 to 14         Detective   (crew won about 33%; aim 40 to 45%)
-    15+              both
+    6 to 14          Hacker
+    15+              Hacker and Detective
+
+Retuned Nov 30 2026 from prod (750 finished rounds, Oct 8 to Nov 30, Auto intruder counts):
+crew won 62% at 3 players, 60% at 4, 70% at 5, 79% at 6 to 9 with 1 intruder, 84% at 11 to 14
+with 2 and every one of the 5 rounds at 15+. So the Hacker (helps the intruders) comes from 6
+players up. The Detective helps the crew, so it only ever comes alongside a Hacker, in games big
+enough for both (15+). 3 to 5 players stay plain: they are 77% of rounds and already close.
+Watch 10 players with 2 intruders: crew won only 3 of 10 rounds there (small sample).
 
 Hacker (intruders' side, can't tag): does tasks like a crewmate, but they don't fill the bar.
 Starts with 1 card and is offered 2 cards to pick from every 2 finished tasks, holding up to 3,
@@ -34,9 +40,8 @@ ROLES_AUTO = 'auto'
 ROLES_MODES = (ROLES_OFF, ROLES_AUTO)
 ROLES_DEFAULT = ROLES_OFF  # Off until it has been played on beta (doc: rollout step 2)
 
-HACKER_PLAYERS = (6, 9)
-DETECTIVE_PLAYERS = (10, 14)
-BOTH_FROM = 15
+HACKER_FROM = 6
+DETECTIVE_FROM = 15  # Only ever alongside a Hacker
 
 HACKER_START_CARDS = 1
 HACKER_TASKS_PER_CARD = 2
@@ -61,8 +66,8 @@ def sanitize_mode(mode):
 
 def roles_for(player_count):
     """(hacker, detective) for a round with this many players."""
-    hacker = HACKER_PLAYERS[0] <= player_count <= HACKER_PLAYERS[1] or player_count >= BOTH_FROM
-    detective = player_count >= DETECTIVE_PLAYERS[0]
+    hacker = player_count >= HACKER_FROM
+    detective = hacker and player_count >= DETECTIVE_FROM
     return hacker, detective
 
 
@@ -96,7 +101,8 @@ def deal(game):
             if card:
                 hacker.cards.append(card)
         game.round_roles['hackers'] = 1
-    if want_detective and crew:
+    # The Detective only balances a Hacker, so no Hacker means no Detective.
+    if want_detective and game.round_roles['hackers'] and crew:
         crew.pop().role = 'detective'
         game.round_roles['detectives'] = 1
     return game.round_roles['hackers'], game.round_roles['detectives']

@@ -59,9 +59,13 @@ class RolesTests(SocketGameTestCase):
         self.assertEqual((False, False), roles.roles_for(5))
         self.assertEqual((True, False), roles.roles_for(6))
         self.assertEqual((True, False), roles.roles_for(9))
-        self.assertEqual((False, True), roles.roles_for(10))
-        self.assertEqual((False, True), roles.roles_for(14))
+        self.assertEqual((True, False), roles.roles_for(10))
+        self.assertEqual((True, False), roles.roles_for(14))
         self.assertEqual((True, True), roles.roles_for(15))
+        self.assertEqual((True, True), roles.roles_for(30))
+        for count in range(3, 40):
+            hacker, detective = roles.roles_for(count)
+            self.assertFalse(detective and not hacker, f'{count} players: a Detective without a Hacker')
 
     def test_a_hacker_at_seven_players_is_not_crew(self):
         clients, room, ids, game = self.start(7)
@@ -85,15 +89,22 @@ class RolesTests(SocketGameTestCase):
         self.assertFalse(seen_by_hacker[intruder.player_id]['sus'])
         self.assertEqual('hacker', seen_by_hacker[hacker.player_id]['role'])
 
-    def test_a_detective_at_ten_and_both_at_fifteen(self):
+    def test_a_hacker_alone_at_ten_and_both_at_fifteen(self):
         clients, room, ids, game = self.start(10, intruders=2)
-        self.assertEqual(1, sum(p.is_detective for p in game.players))
-        self.assertEqual(0, sum(p.is_hacker for p in game.players))
-        self.assertEqual(8, game.numCrew, 'the Detective is crew')
+        self.assertEqual(0, sum(p.is_detective for p in game.players))
+        self.assertEqual(1, sum(p.is_hacker for p in game.players))
+        self.assertEqual(7, game.numCrew, 'the Hacker is not crew')
 
         clients, room, ids, game = self.start(15, intruders=3)
         self.assertEqual(1, sum(p.is_detective for p in game.players))
         self.assertEqual(1, sum(p.is_hacker for p in game.players))
+        self.assertEqual(11, game.numCrew, 'the Detective is crew, the Hacker is not')
+
+    def test_no_detective_when_the_crew_is_too_small_for_a_hacker(self):
+        # 15 players with 12 intruders picked by hand: no room for a Hacker, so no Detective.
+        clients, room, ids, game = self.start(15, intruders=12)
+        self.assertEqual(0, sum(p.is_hacker for p in game.players))
+        self.assertEqual(0, sum(p.is_detective for p in game.players))
 
     # ------------------------------------------------------------ Hacker
 
@@ -254,7 +265,7 @@ class RolesTests(SocketGameTestCase):
     # ------------------------------------------------------------ Detective
 
     def test_detective_checks_once_after_each_meeting(self):
-        clients, room, ids, game = self.start(10, intruders=2)
+        clients, room, ids, game = self.start(15, intruders=3)
         detective = self.detective(game)
         intruder = self.intruders(game)[0]
         client = self.client(clients, ids, detective)
@@ -281,7 +292,7 @@ class RolesTests(SocketGameTestCase):
         self.assertEqual('not_intruder', roles.check_result(crewmate))
 
     def test_vote_history_is_the_detectives_alone_and_votes_never_leak_raw(self):
-        clients, room, ids, game = self.start(10, intruders=2)
+        clients, room, ids, game = self.start(15, intruders=3)
         detective = self.detective(game)
         caller = next(p for p in game.players if p.is_crew and p is not detective)
         target = self.intruders(game)[0]
