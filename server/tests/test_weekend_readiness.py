@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from unittest.mock import patch
 
 from server.tests.integration_helpers import SocketGameTestCase, server_app
@@ -171,7 +173,8 @@ class WeekendReadinessTests(SocketGameTestCase):
                                         'extra_data': {'target_player_id': crew.player_id, **extra}})
                 self.assertNotIn(card, intruder.cards)
                 self.assertEqual(1, len(game.stats[stat]))
-        self.assertEqual('Dance', crew.fake_task['task'])
+        fakes = [player.priority for player in self.crew(game) if player.priority]
+        self.assertEqual(['Dance'], [task['task'] for task in fakes])
         events = self.drain(self.client_for_player(clients, ids, crew))
         self.assertEqual({'message': 'Found you'}, self.first_event(events, 'taunt_received'))
 
@@ -184,7 +187,15 @@ class WeekendReadinessTests(SocketGameTestCase):
                 old_meeting = game.meeting
                 old_meeting.time_left = 1
 
-                def reset_and_start_new_meeting(_):
+                # patch() swaps time.sleep for every thread, and timers left running by earlier
+                # tests still call it. Only this countdown (run on this thread) may start the
+                # next round; any other caller gets a real sleep.
+                real_sleep = time.sleep
+                test_thread = threading.get_ident()
+
+                def reset_and_start_new_meeting(seconds):
+                    if threading.get_ident() != test_thread:
+                        return real_sleep(seconds)
                     if force:
                         clients[0].emit('reset', {'player_id': ids[0], 'force': True})
                     else:

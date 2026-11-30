@@ -3,6 +3,7 @@ import { io } from "socket.io-client";
 import { ENDPOINT } from './ENDPOINT';
 import { AudioHandler } from './AudioHandler';
 import FakeTaskReveal from './components/FakeTaskReveal';
+import { GlitchHost } from './signal/Glitch';
 import { markHasPlayedGame } from './tutorial/tutorialStorage';
 import { parseCards } from './utils/cardCopy';
 import { isMobile as isMobileDevice } from 'react-device-detect';
@@ -93,6 +94,13 @@ export default function GameContext({ children }) {
     const [audioEnabled, setAudioEnabled] = useState(false);
     const [running, setRunning] = useState(false);
     const [task, setTask] = useState(undefined);
+    // The hand of tasks: { hand: [...], priority, swaps, tasks_done, stolen } (server/assets/task_hand.py)
+    const [handState, setHandState] = useState(null);
+    // Intruders still among the living; null once someone joined mid-round (shown as "?")
+    const [intrudersLeft, setIntrudersLeft] = useState(null);
+    // Bumped when an intruder steals this phone's tasks, so the screen can glitch
+    const [tasksStolenAt, setTasksStolenAt] = useState(0);
+    const [tasksReshuffledAt, setTasksReshuffledAt] = useState(0);
     const [taskCompletionPending, setTaskCompletionPending] = useState(false);
     const [taskCompletionError, setTaskCompletionError] = useState(null);
     const [crewScore, setCrewScore] = useState(0);
@@ -119,6 +127,8 @@ export default function GameContext({ children }) {
     const [resetVotes, setResetVotes] = useState({ current: 0, needed: 0, voters: [] })
     const [fakeTaskReveal, setFakeTaskReveal] = useState(null) // { task, location } when showing fake task animation
     const [intrudersRevealed, setIntrudersRevealed] = useState(null) // { intruder_names, intruder_ids, message } when tasks 100%
+    // Out players only: the round's live feed and who is still in (server/assets/spectator.py)
+    const [spectator, setSpectator] = useState(null)
     const [testMode, setTestMode] = useState(false) // One or two players trying the game
     const [lastStand, setLastStand] = useState(false) // 3-player rounds at 1 intruder vs 1 crew: no meetings
     // Joined mid-round: on the waiting list, dealt in when the room returns to the lobby
@@ -163,6 +173,8 @@ export default function GameContext({ children }) {
         setTaskCompletionPending(false);
         setTaskCompletionError(null);
         setTask(undefined)
+        setHandState(null)
+        setIntrudersLeft(null)
         setRunning(false)
         setCrewScore(0);
         setSusPoints(0);
@@ -185,6 +197,7 @@ export default function GameContext({ children }) {
         setKillCooldown(0)
         setResetVotes({ current: 0, needed: 0, voters: [] })
         setIntrudersRevealed(null)
+        setSpectator(null)
         setTestMode(false)
         setLastStand(false)
         setWaitingForNextRound(false)
@@ -336,6 +349,8 @@ export default function GameContext({ children }) {
         }
         setRunning(!!snapshot.running);
         setTask(snapshot.task || undefined);
+        setHandState(snapshot.hand || null);
+        setIntrudersLeft(snapshot.intruders_left ?? null);
         setCrewScore(snapshot.crew_score ?? 0);
         setTaskGoal(snapshot.task_goal ?? 1);
         setMeetingState(snapshot.meeting || undefined);
@@ -352,6 +367,7 @@ export default function GameContext({ children }) {
             ? (typeof snapshot.intruders_revealed === 'object' ? snapshot.intruders_revealed : true)
             : null);
         setActiveCards(Array.isArray(snapshot.active_cards) ? snapshot.active_cards : []);
+        setSpectator(snapshot.spectator && typeof snapshot.spectator === 'object' ? snapshot.spectator : null);
         setLastStand(!!snapshot.last_stand);
         setWaitingForNextRound(!!snapshot.waiting);
         if (Array.isArray(snapshot.waiting_players)) setWaitingPlayers(snapshot.waiting_players);
@@ -506,6 +522,32 @@ export default function GameContext({ children }) {
             setTaskCompletionPending(false);
         }
     }, [connected, playerState, roundId, running, task, requestRoomState, roomCode, applyRoomSnapshot, reclaimSeat]);
+
+    // Trade one task in the hand for a new one (needs a swap, earned from Priority tasks).
+    const swapTask = useCallback(async (assignment) => {
+        const socket = socketRef.current;
+        const playerId = playerState?.player_id || localStorage.getItem('player_id');
+        if (!socket?.connected || !assignment?.assignment_id) return false;
+        try {
+            const response = await emitVolatileWithAck(socket, 'swap_task', {
+                player_id: playerId, round_id: roundId, assignment_id: assignment.assignment_id,
+            }, SOCKET_COMMAND_TIMEOUT_MS);
+            if (response?.state) applyRoomSnapshot(response.state);
+            return response?.ok === true;
+        } catch (error) {
+            return false;
+        }
+    }, [playerState, roundId, applyRoomSnapshot]);
+
+    // The task this player tapped as the one they're doing (null to let go). Death messages use it.
+    const selectTask = useCallback((assignment) => {
+        const socket = socketRef.current;
+        if (!socket?.connected) return;
+        socket.emit('select_task', {
+            player_id: playerState?.player_id || localStorage.getItem('player_id'),
+            assignment_id: assignment?.assignment_id || null,
+        });
+    }, [playerState]);
 
     // Keep phones awake while a game runs, so a phone in a pocket doesn't lock and miss a
     // meeting. The browser drops the lock whenever the page is hidden, so take it again on return.
@@ -797,6 +839,16 @@ export default function GameContext({ children }) {
             applyRoomSnapshot(data);
         });
 
+        // Only sent to a phone whose player is out (the server never sends it to the living).
+        // A feed line can arrive a moment before the player list that says this phone is out.
+        socketRef.current.on('spectator', (data) => {
+            if (!data || typeof data !== 'object') return;
+            const current = roomVersionRef.current;
+            if (data.room_code && current.roomCode && data.room_code !== current.roomCode) return;
+            if (data.round_id && current.roundId && data.round_id !== current.roundId) return;
+            setSpectator(data);
+        });
+
         socketRef.current.on('waiting_players', (data) => {
             if (!acceptRoomData(data)) return;
             setWaitingPlayers(Array.isArray(data?.players) ? data.players : []);
@@ -916,6 +968,7 @@ export default function GameContext({ children }) {
             setTaskCreationMode(false);
             setResetVotes({ current: 0, needed: 0, voters: [] });
             setIntrudersRevealed(null);
+            setSpectator(null);
             setTestMode(false);
             setLastStand(false);
             // Anyone who waited out the round is in the lobby now, with everyone else.
@@ -975,6 +1028,25 @@ export default function GameContext({ children }) {
                 setRunning(true)
             }
             setTask(data.task);
+            if (data.hand !== undefined) {
+                setHandState({
+                    hand: data.hand || [],
+                    priority: data.priority || null,
+                    swaps: data.swaps || 0,
+                    tasks_done: data.tasks_done || 0,
+                    stolen: data.stolen || null,
+                    received_at: Date.now(),
+                });
+            }
+        });
+
+        socketRef.current.on('tasks_stolen', (data) => {
+            if (data && !acceptRoomData(data)) return;
+            setTasksStolenAt(Date.now());
+        });
+
+        socketRef.current.on('tasks_reshuffled', () => {
+            setTasksReshuffledAt(Date.now());
         });
 
         // Handle fake task completion - show reveal animation
@@ -1124,6 +1196,7 @@ export default function GameContext({ children }) {
                 return;
             }
             let me;
+            if (data.intruders_left !== undefined) setIntrudersLeft(data.intruders_left);
             if (data.action === "player_list" || data.action === "start_game" || data.action === "rejoin") {
                 if (Array.isArray(data.list)) {
                     // Safely parse each player from a JSON string to an object
@@ -1225,6 +1298,12 @@ export default function GameContext({ children }) {
         running,
         task,
         setTask,
+        handState,
+        swapTask,
+        selectTask,
+        intrudersLeft,
+        tasksStolenAt,
+        tasksReshuffledAt,
         crewScore,
         showAnimation,
         setShowAnimation,
@@ -1289,6 +1368,8 @@ export default function GameContext({ children }) {
         isMobile,
         // Intruder reveal (tasks 100%)
         intrudersRevealed,
+        // Out players' live feed of the round (null for everyone else)
+        spectator,
         // Test game for one or two players
         testMode,
         switchTestRole,
@@ -1317,6 +1398,12 @@ export default function GameContext({ children }) {
         dialog,
         running,
         task,
+        handState,
+        swapTask,
+        selectTask,
+        intrudersLeft,
+        tasksStolenAt,
+        tasksReshuffledAt,
         crewScore,
         showAnimation,
         meetingState,
@@ -1342,6 +1429,7 @@ export default function GameContext({ children }) {
         taskCreationMode,
         resetVotes,
         intrudersRevealed,
+        spectator,
         lastStand,
         completeTask,
         taskCompletionPending,
@@ -1362,6 +1450,7 @@ export default function GameContext({ children }) {
         <DataContext.Provider value={contextValue}>
             <AudioHandler />
             {children}
+            <GlitchHost />
             {/* Fake Task Reveal Animation */}
             {fakeTaskReveal && (
                 <FakeTaskReveal

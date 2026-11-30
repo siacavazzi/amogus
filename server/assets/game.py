@@ -5,7 +5,11 @@ import logging
 from collections import OrderedDict
 from uuid import uuid4
 from assets.game_links import new_link_token
+from assets import awards
+from assets.spectator import DEFAULT_SPECTATOR_VIEW, SpectatorFeed, sanitize_spectator_view
+from assets.spectator import record as record_spectator
 from assets.player import Player
+from assets import task_hand
 from assets.taskHandler import *
 from assets.meltdown import *
 from assets.card import *
@@ -15,6 +19,7 @@ import time
 from threading import RLock, Thread
 from flask_socketio import emit
 from assets.utils import *
+from assets import intruder_picks
 from assets.scaling import (MAX_CARD_DRAWS_PER_MEETING, SOLO_INTRUDER_STARTING_CARDS, auto_intruder_count,
                             auto_tasks_per_crewmate, late_intruder_odds, late_task_goal_increase,
                             LATE_JOIN_MIN_CREW_LEAD)
@@ -33,6 +38,9 @@ class Game:
     def __init__(self, socket, task_handler, speaker, task_ratio, meltdown_time, code_percent, locations, vote_time, card_draw_probability, numIntruders, starting_cards, vote_threshold, room_code=None, auto_intruders=False):
         self.state_lock = RLock()
         self.revision = 0
+        # What players who are out watch on their phones (see assets/spectator.py)
+        self.spectator_view = DEFAULT_SPECTATOR_VIEW
+        self.spectator = SpectatorFeed(self)
         self.round_id = str(uuid4())
         self.room_session_id = str(uuid4())
         self.round_number = 0
@@ -43,6 +51,12 @@ class Game:
         # can send it for that round (see submit_feedback).
         self.last_ended_round = None
         self.players = []
+        # How often each player has been intruder against their fair share, for shuffle-style picks
+        # (assets/intruder_picks.py). Kept across Play Again; dropped with the room.
+        self.intruder_tally = {}
+        # Last round's intruders, to count how many were dealt intruder again (round_started log)
+        self.last_round_intruder_ids = set()
+        self.repeat_intruder_count = None
         # Phones that arrived mid-round. They are kept out of self.players, so no role, vote,
         # meltdown code or win check counts them, and join the lobby when the round ends.
         self.waiting_players = []
@@ -189,6 +203,7 @@ class Game:
             'card_deck_counts': self.card_deck_counts.copy(),
             'card_deck_count_keys': CARD_DECK_COUNT_KEYS,
             'card_deck_presets': get_available_card_deck_presets(),
+            'spectator_view': self.spectator_view,
         }
 
     def update_config(self, config):
@@ -218,6 +233,8 @@ class Game:
             self.vote_time = int(config['vote_time'])
         if 'vote_threshold' in config:
             self.vote_threshold = float(config['vote_threshold'])
+        if 'spectator_view' in config:
+            self.spectator_view = sanitize_spectator_view(config['spectator_view'])
         if 'meeting_quorum' in config:
             self.meeting_quorum = config['meeting_quorum'] is True
         if 'late_join_live' in config:
@@ -251,6 +268,14 @@ class Game:
                 self.cancel_meltdown()
                 if self.meeting:
                     self.meeting.log_end(self.meeting.reason or 'round_ended')
+
+            # The round's medals, worked out once when it ends; they ride along in stats.
+            if event == 'end_game' and 'awards' not in self.stats:
+                try:
+                    self.stats['awards'] = awards.compute(self)
+                except Exception:
+                    self.stats['awards'] = []
+                    logging.getLogger('app_logger').exception('Round awards failed')
 
             # Fire end-of-game stats callback once when the game ends
             if event == 'end_game' and not self._stats_recorded:
@@ -308,6 +333,13 @@ class Game:
         start = getattr(self, 'round_started_monotonic', None)
         return round(max(0, time.monotonic() - start), 3) if start is not None else None
 
+    def intruders_left(self):
+        """Intruders still among the living, for the round screen. None (shown as "?") once someone
+        joined mid-round: a count that went up would point at the latecomer."""
+        if not self.game_running or getattr(self, 'late_joins', 0):
+            return None
+        return sum(1 for player in self.players if player.sus and player.alive)
+
     def living_counts(self):
         living = [player for player in self.players if player.alive]
         return {
@@ -319,14 +351,21 @@ class Game:
         """Task timing for the round summary: no task text, only durations and counts."""
         seconds = sorted(self.task_seconds)
         now = time.monotonic()
-        held = [now - player.task_assigned_monotonic for player in self.players
-                if player.alive and not player.sus and player.task
-                and getattr(player, 'task_assigned_monotonic', None) is not None]
+        held = [now - task['assigned_monotonic'] for player in self.players
+                if player.alive and not player.sus for task in player.hand
+                if task.get('assigned_monotonic') is not None]
         return {
             'median_task_seconds': round(seconds[len(seconds) // 2], 1) if seconds else None,
             'slowest_task_seconds': round(seconds[-1], 1) if seconds else None,
             # No skip button exists, so a task held this long is the "gave up on it" signal.
             'tasks_held_over_5_min_at_end': sum(1 for value in held if value >= 300),
+            # Task hand: real Priority tasks given, finished in time and run out, the room's
+            # Priority time when the round ended, and swaps spent. Fake Tasks aren't counted here.
+            'priority_given': self.stats.get('priority_given', 0),
+            'priority_done': self.stats.get('priority_done', 0),
+            'priority_missed': self.stats.get('priority_missed', 0),
+            'priority_seconds_at_end': getattr(self, 'priority_seconds', None),
+            'swaps_used': self.stats.get('swaps_used', 0),
         }
 
     def task_source(self):
@@ -347,6 +386,7 @@ class Game:
                     'feedback_submitters': self.feedback_submitters,
                 }
             self.round_id = str(uuid4())
+            self.spectator.reset()
             self.command_results.clear()
             self.feedback_submitters = set()
             self.revision += 1
@@ -419,6 +459,7 @@ class Game:
             self.speaker.loop_sound("meltdown", meltdown_duration)
             self.card_deck.emit_active_cards()
             meltdown.start_countdown()
+            record_spectator(self, 'meltdown')
             return True
 
     def cancel_meltdown(self):
@@ -486,13 +527,15 @@ class Game:
         with self.state_lock:
             self.last_activity = time.time()
             player_sids = [player.sid for player in self.players if player.sid]
-            public = self._add_state_metadata({'action': action, 'list': self.player_view()})
+            public = self._add_state_metadata({'action': action, 'list': self.player_view(),
+                                               'intruders_left': self.intruders_left()})
             if self.room_code:
                 self.socket.emit('game_data', public, room=self.room_code, skip_sid=player_sids or None)
             for player in self.players:
                 if player.sid:
                     self.socket.emit('game_data', self._add_state_metadata(
-                        {'action': action, 'list': self.player_view(player)}), to=player.sid)
+                        {'action': action, 'list': self.player_view(player),
+                         'intruders_left': self.intruders_left()}), to=player.sid)
 
     def start_hack(self, duration):
         with self.state_lock:
@@ -668,7 +711,9 @@ class Game:
         player.late_join = True
         self.players.append(player)
         player.sus = is_intruder
+        intruder_picks.record_late_join(self.intruder_tally, player, odds, is_intruder)
         if player.sus:
+            self.last_round_intruder_ids.add(player.player_id)
             self.numIntruders += 1
             # What Start would have dealt them
             for _ in range(self.starting_hand_size()):
@@ -695,7 +740,7 @@ class Game:
             self.socket.emit('game_data', self._add_state_metadata({
                 'action': 'start_game', 'late_join': True, 'list': self.player_view(player)}), to=player.sid)
             if player.task:
-                self.socket.emit('task', self._add_state_metadata({'task': player.task}), to=player.sid)
+                task_hand.emit_hand(self, player)
             if player.sus:
                 for other in self.players:
                     if other.sus and other.alive and other is not player:
@@ -710,23 +755,14 @@ class Game:
         return self.task_handler.get_task(self.denied_location)
 
     def assign_task(self, player, task=None):
-        """Assign a room task or queued fake task with round-scoped identity."""
+        """Deal a crewmate a full hand of tasks (see assets/task_hand.py). Returns the first."""
         with self.state_lock:
-            if task is None:
-                if not self.task_handler.tasks and self.collaborative_tasks:
-                    self.task_handler.tasks = [saved_task.copy() for saved_task in self.collaborative_tasks]
-                    random.shuffle(self.task_handler.tasks)
-                assigned_task = self.getTask()
-            else:
-                assigned_task = task.copy()
-
-            assigned_task['assignment_id'] = str(uuid4())
-            assigned_task['round_id'] = self.round_id
-            player.task = assigned_task
-            player.task_assigned_monotonic = time.monotonic()
+            if task is not None:
+                player.hand.append(task_hand._stamp(self, task))
+            task_hand.fill_hand(self, player)
             self.revision += 1
-            return assigned_task
-    
+            return player.hand[0] if player.hand else None
+
     def reveal_intruders(self):
         """Reveal intruder identities to all players when tasks reach 100%.
         
@@ -756,6 +792,7 @@ class Game:
         
         # Update player list so clients can show who is sus
         self.emit_player_list()
+        record_spectator(self, 'revealed')
 
     def resetRoles(self):
         for player in self.players:
@@ -810,13 +847,18 @@ class Game:
         self.ruleset = 'last_stand' if len(self.players) == 3 and self.numIntruders == 1 else 'standard'
         self.last_stand = False
         random.shuffle(self.players)
+        intruders = intruder_picks.pick(self.players, self.numIntruders, self.intruder_tally)
+        intruder_picks.record_round(self.intruder_tally, self.players, intruders)
+        intruder_ids = {player.player_id for player in intruders}
+        self.repeat_intruder_count = len(intruder_ids & self.last_round_intruder_ids)
+        self.last_round_intruder_ids = intruder_ids
         hand_size = self.starting_hand_size()
-        for i in range(0, self.numIntruders):
-            self.players[i].sus = True
+        for intruder in intruders:
+            intruder.sus = True
             for _ in range(0, hand_size):
                 card = self.card_deck.draw_card()
                 if card:
-                    self.players[i].cards.append(card)
+                    intruder.cards.append(card)
 
         random.shuffle(self.players)
         print("assigning roles...")
@@ -874,6 +916,9 @@ class Game:
     def _reset_locked(self):
         """Clear players and all game state while the room lock is held."""
         self.players = []
+        self.intruder_tally = {}
+        self.last_round_intruder_ids = set()
+        self.repeat_intruder_count = None
         self.waiting_players = []
         self.late_joins = 0
         self.crew_score = 0
@@ -982,11 +1027,17 @@ class Game:
                 return False  # Both players know who the intruder is; a 1-1 vote can't resolve.
             for player in self.players:
                 player.ready = not player.alive
+                if player.stolen:
+                    # Stolen tasks are an alibi until the next meeting.
+                    player.stolen = None
+                    task_hand.emit_hand(self, player)
             self.meeting = Meeting(self.vote_time, self.socket, player_who_started_it, self, trigger=trigger)
             self.revision += 1
             self.stats['meetings_called'] += 1
             self.speaker.play_sound('meeting')
             self.emit_to_room("meeting", self.meeting.to_json())
+            record_spectator(self, 'meeting', None if trigger == 'tasks_complete' else player_who_started_it,
+                               trigger=trigger)
             return True
 
     def get_num_living_players(self):
@@ -1123,6 +1174,7 @@ class Game:
                        during='meeting' if self.meeting else 'meltdown' if self.active_meltdown else 'round',
                        round_seconds=self.round_seconds(), **self.living_counts())
         print(f"Player {player.username} died: {death_cause} - {death_message}")
+        record_spectator(self, 'out', player, cause=death_cause)
 
         if self.end_state:
             self.emit_player_list()
