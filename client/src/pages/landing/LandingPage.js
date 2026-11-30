@@ -332,13 +332,13 @@ function LandingPage() {
                     <div>
                         <h2 id="sl-intruder-h" className="sl-h2">Unless you’re the intruder.</h2>
                         <p className="sl-body">
-                            Your phone looks just like everyone else’s. Get people alone, then slip into the vent and
-                            play sabotage cards: fake a task, taunt someone, set off a meltdown.
+                            Your phone looks just like everyone else’s. Get people alone, then
+                            play the sabotage cards hidden in your hand: fake a task, taunt someone, set off a meltdown.
                         </p>
                         <p className="sl-body">Then act shocked at the meeting.</p>
                     </div>
                     <div className="sl-pair">
-                        <Phone name="intruder-cards" alt="Intruder’s phone in the vent: kill ready, sabotage cards to play" />
+                        <Phone name="intruder-cards" alt="Intruder’s phone: sabotage cards in a hand that looks like tasks, and the effects running" />
                         <Phone name="phone-meltdown" alt="Meltdown screen: 58 seconds to type a code in at the reactor" className="sl-phone--back" />
                     </div>
                 </div>

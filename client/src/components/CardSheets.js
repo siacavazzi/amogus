@@ -1,5 +1,5 @@
 // Playing an intruder card: cards that need a target, an area or some words open a white
-// sheet from the bottom; the rest play at once. Shared by the round screen and the vent.
+// sheet from the bottom; the rest play at once. Shared by the round screen and the tutorial vent.
 import React, { useState } from 'react';
 import { emitAsPlayer } from '../utils/playerCommand';
 import { X, Send, FileText, MessageSquare, Eye, MapPin } from '../signal/icons';

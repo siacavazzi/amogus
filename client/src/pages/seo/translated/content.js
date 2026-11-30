@@ -14,7 +14,7 @@ const fr = {
             steps: [
                 ["Chacun reçoit un rôle secret.", "Écran de téléphone montrant un rôle secret."],
                 ["L'équipage fait de vraies tâches dans la maison.", "Écran avec une vraie tâche et la pièce où la faire."],
-                ["Les intrus font semblant et jouent des cartes de sabotage.", "Écran d'un intrus dans le conduit, avec une carte de sabotage."],
+                ["Les intrus font semblant et jouent des cartes de sabotage.", "Écran d'un intrus avec des cartes de sabotage dans sa main."],
                 ["Un corps ? Tout le monde se retrouve.", "Écran de réunion d'urgence montrant qui est arrivé."],
                 ["On discute, puis on vote.", "Écran de vote avec le visage de chaque joueur."],
             ],
@@ -82,7 +82,7 @@ const es = {
             steps: [
                 ["Cada jugador recibe un rol secreto.", "Pantalla del teléfono con un rol secreto."],
                 ["La tripulación hace tareas reales por la casa.", "Pantalla con una tarea real y el lugar donde se hace."],
-                ["Los intrusos fingen y juegan cartas de sabotaje.", "Pantalla de un intruso en el conducto, con una carta de sabotaje."],
+                ["Los intrusos fingen y juegan cartas de sabotaje.", "Pantalla de un intruso con cartas de sabotaje en la mano."],
                 ["¿Encontraron un cuerpo? Todos se reúnen.", "Pantalla de reunión de emergencia que muestra quién ya llegó."],
                 ["Lo discuten y luego votan.", "Pantalla de votación con la cara de cada jugador."],
             ],
@@ -150,7 +150,7 @@ const de = {
             steps: [
                 ["Alle bekommen eine geheime Rolle.", "Handybildschirm mit einer geheimen Rolle."],
                 ["Die Crew erledigt echte Aufgaben im ganzen Haus.", "Bildschirm mit einer echten Aufgabe und dem Raum, in dem sie stattfindet."],
-                ["Eindringlinge tun nur so und spielen Sabotagekarten.", "Bildschirm eines Eindringlings im Schacht mit einer Sabotagekarte."],
+                ["Eindringlinge tun nur so und spielen Sabotagekarten.", "Bildschirm eines Eindringlings mit Sabotagekarten auf der Hand."],
                 ["Eine Leiche gefunden? Alle treffen sich.", "Bildschirm eines Notfall-Meetings, der zeigt, wer schon da ist."],
                 ["Diskutieren, dann abstimmen.", "Abstimmungsbildschirm mit dem Gesicht aller Mitspielenden."],
             ],
@@ -218,7 +218,7 @@ const ro = {
             steps: [
                 ["Fiecare primește un rol secret.", "Ecran de telefon cu un rol secret."],
                 ["Echipajul face sarcini reale prin casă.", "Ecran cu o sarcină reală și camera în care se face."],
-                ["Intrușii se prefac și joacă cărți de sabotaj.", "Ecranul unui intrus în ventilație, cu o carte de sabotaj."],
+                ["Intrușii se prefac și joacă cărți de sabotaj.", "Ecranul unui intrus cu cărți de sabotaj în mână."],
                 ["Ați găsit un corp? Toată lumea se adună.", "Ecran de ședință de urgență care arată cine a ajuns."],
                 ["Discutați, apoi votați.", "Ecran de vot cu fața fiecărui jucător."],
             ],
@@ -286,7 +286,7 @@ const pt = {
             steps: [
                 ["Cada pessoa recebe um papel secreto.", "Tela do celular com um papel secreto."],
                 ["A tripulação faz tarefas reais pela casa.", "Tela com uma tarefa real e o cômodo onde ela acontece."],
-                ["Os intrusos disfarçam e jogam cartas de sabotagem.", "Tela de um intruso no duto, com uma carta de sabotagem."],
+                ["Os intrusos disfarçam e jogam cartas de sabotagem.", "Tela de um intruso com cartas de sabotagem na mão."],
                 ["Achou um corpo? Todo mundo se reúne.", "Tela de reunião de emergência mostrando quem já chegou."],
                 ["Conversem e depois votem.", "Tela de votação com o rosto de cada jogador."],
             ],
@@ -354,7 +354,7 @@ const no = {
             steps: [
                 ['Alle får en hemmelig rolle.', 'Telefonskjerm med en hemmelig rolle.'],
                 ['Mannskapet gjør ekte oppgaver rundt i huset.', 'Skjerm med en ekte oppgave og rommet den skal gjøres i.'],
-                ['Inntrengerne later som og spiller sabotasjekort.', 'Skjerm med en inntrenger i ventilen og et sabotasjekort.'],
+                ['Inntrengerne later som og spiller sabotasjekort.', 'Skjerm med en inntrenger med sabotasjekort på hånden.'],
                 ['Funnet en eliminert spiller? Alle samles.', 'Skjerm for nødmøte som viser hvem som har kommet.'],
                 ['Diskuter, og stem.', 'Avstemningsskjerm med ansiktet til hver spiller.'],
             ],
@@ -422,7 +422,7 @@ const sv = {
             steps: [
                 ['Alla får en hemlig roll.', 'Mobilskärm med en hemlig roll.'],
                 ['Besättningen gör riktiga uppgifter runt om i huset.', 'Skärm med en riktig uppgift och rummet där den ska göras.'],
-                ['Inkräktarna låtsas och spelar sabotagekort.', 'Skärm med en inkräktare i ventilen och ett sabotagekort.'],
+                ['Inkräktarna låtsas och spelar sabotagekort.', 'Skärm med en inkräktare med sabotagekort på handen.'],
                 ['Hittat en eliminerad spelare? Alla samlas.', 'Skärm för nödmöte som visar vem som har kommit.'],
                 ['Diskutera, och rösta sedan.', 'Röstningsskärm med varje spelares ansikte.'],
             ],
