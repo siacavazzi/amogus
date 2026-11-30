@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from unittest.mock import patch
 
 from server.tests.integration_helpers import SocketGameTestCase, server_app
@@ -185,7 +187,15 @@ class WeekendReadinessTests(SocketGameTestCase):
                 old_meeting = game.meeting
                 old_meeting.time_left = 1
 
-                def reset_and_start_new_meeting(_):
+                # patch() swaps time.sleep for every thread, and timers left running by earlier
+                # tests still call it. Only this countdown (run on this thread) may start the
+                # next round; any other caller gets a real sleep.
+                real_sleep = time.sleep
+                test_thread = threading.get_ident()
+
+                def reset_and_start_new_meeting(seconds):
+                    if threading.get_ident() != test_thread:
+                        return real_sleep(seconds)
                     if force:
                         clients[0].emit('reset', {'player_id': ids[0], 'force': True})
                     else:
