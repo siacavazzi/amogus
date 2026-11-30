@@ -344,6 +344,13 @@ class Game:
             'slowest_task_seconds': round(seconds[-1], 1) if seconds else None,
             # No skip button exists, so a task held this long is the "gave up on it" signal.
             'tasks_held_over_5_min_at_end': sum(1 for value in held if value >= 300),
+            # Task hand: real Priority tasks given, finished in time and run out, the room's
+            # Priority time when the round ended, and swaps spent. Fake Tasks aren't counted here.
+            'priority_given': self.stats.get('priority_given', 0),
+            'priority_done': self.stats.get('priority_done', 0),
+            'priority_missed': self.stats.get('priority_missed', 0),
+            'priority_seconds_at_end': getattr(self, 'priority_seconds', None),
+            'swaps_used': self.stats.get('swaps_used', 0),
         }
 
     def task_source(self):

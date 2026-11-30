@@ -161,12 +161,21 @@ def record_priority_result(game, finished):
         game.priority_since_adjust = 0
 
 
+def count(game, key):
+    """Round totals for the round summary in the gameplay log (counts only, no task text)."""
+    stats = getattr(game, 'stats', None)
+    if isinstance(stats, dict):
+        stats[key] = stats.get(key, 0) + 1
+
+
 def give_priority(game, player, task, fake=False):
     task = _stamp(game, task)
     if fake:
         task['is_fake'] = True
     task['seconds'] = priority_seconds(game)
     task['time_left'] = task['seconds']
+    if not fake:
+        count(game, 'priority_given')
     player.priority = task
     player.next_priority_in = None
     return task
@@ -176,6 +185,7 @@ def end_priority(player, game=None, finished=False):
     """The Priority task was done or ran out: start the clock to the next one."""
     if game is not None and player.priority and not player.priority.get('is_fake'):
         record_priority_result(game, finished)
+        count(game, 'priority_done' if finished else 'priority_missed')
     if player.selected_assignment and player.priority and player.selected_assignment == player.priority.get('assignment_id'):
         player.selected_assignment = None
     player.priority = None

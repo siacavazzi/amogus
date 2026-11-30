@@ -1900,6 +1900,7 @@ def handleSwapTask(data):
         if not task_hand.replace_in_hand(game, player, index):
             return command_error('No other task to swap in right now.', game, player, reason='no_tasks')
         player.swaps -= 1
+        task_hand.count(game, 'swaps_used')
         game.revision += 1
         task_hand.emit_hand(game, player)
         record_usage('task_swapped', game, player.player_id, round_seconds=game.round_seconds())

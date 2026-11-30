@@ -68,6 +68,27 @@ class TaskHandTests(SocketGameTestCase):
         self.assertEqual(0, crew.swaps)
         self.assertNotEqual(first, crew.hand[0]['assignment_id'])
 
+    def test_round_summary_counts_priority_tasks_and_swaps_but_not_fakes(self):
+        clients, room, ids, game = self.start()
+        first, second = self.crew(game)[:2]
+        task_hand.give_priority(game, first, {'task': 'Priority job', 'location': 'Kitchen'})
+        self.complete(clients, ids, game, first, first.priority['assignment_id'])
+        task_hand.give_priority(game, second, {'task': 'Another job', 'location': 'Hall'})
+        second.priority['time_left'] = 1
+        with game.state_lock:
+            task_hand.priority_tick(game)
+        task_hand.give_priority(game, second, {'task': 'Fake job', 'location': 'Hall'}, fake=True)
+        self.complete(clients, ids, game, second, second.priority['assignment_id'])
+        client = self.client_for_player(clients, ids, first)
+        client.emit('swap_task', {'player_id': first.player_id, 'round_id': game.round_id,
+                                  'assignment_id': first.hand[0]['assignment_id']}, callback=True)
+        summary = game.task_summary()
+        self.assertEqual(2, summary['priority_given'])
+        self.assertEqual(1, summary['priority_done'])
+        self.assertEqual(1, summary['priority_missed'])
+        self.assertEqual(1, summary['swaps_used'])
+        self.assertEqual(task_hand.PRIORITY_SECONDS, summary['priority_seconds_at_end'])
+
     def test_priority_clock_deals_one_then_expires_it_and_pauses_in_meetings(self):
         clients, room, ids, game = self.start()
         crew = self.crew(game)[0]
