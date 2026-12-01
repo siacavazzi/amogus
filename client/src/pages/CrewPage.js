@@ -10,13 +10,14 @@ import { getSelfieUrl, useSelfieFallback } from "../components/PlayerCard";
 import { useCardSheets, needsSheet } from "../components/CardSheets";
 import { MapPin, Repeat, StarFilled, Lock } from "../signal/icons";
 import { rememberOrigin } from "../signal";
-import { cardCopy, parseCards } from "../utils/cardCopy";
+import { cardCopy, cardName, parseCards } from "../utils/cardCopy";
 import { t, tn } from '../i18n';
 
 // Crewmates and intruders share this deep blue screen and it looks the same for both: a hand of
 // tasks (an intruder's cards dress up as tasks), the crew's bar, the room code, their own photo
 // and how many intruders are still among them. Only a card lets an intruder call a meeting, so
-// their button opens the vent instead. A crewmate's tap calls a meeting; holding shows the role.
+// where a crewmate has CALL MEETING an intruder sees the effects their cards have running.
+// A crewmate's tap calls a meeting; holding shows the role. (The tutorial still has the vent.)
 const HOLD_START_MS = 350;
 const HOLD_MS = 1000;
 const HAND_SIZE = 3;
@@ -25,6 +26,7 @@ const LIFT_MS = 420;
 const STEAL_MS = 1500;
 const ARM_MS = 2000;
 const URGENT_SECONDS = 10;
+const ERROR_MS = 4000;
 
 function MeetingButton({ label, onTap, onHold, onRelease, highlight, quiet }) {
   const startTimer = useRef(null);
@@ -119,29 +121,12 @@ function Face({ playerState, selfieAccess }) {
 }
 
 // The top of the round screen: the crew's bar, then room code, intruders left and your photo.
-function RoundHeader({ crewScore, taskGoal, tasksDone, roomCode, intrudersLeft, playerState, selfieAccess, tutorialMode }) {
+function RoundHeader({ crewScore, taskGoal, roomCode, intrudersLeft, playerState, selfieAccess, tutorialMode }) {
   const goal = Math.max(taskGoal || 0, 1);
   const percent = Math.max(0, Math.min(100, Math.round((crewScore / goal) * 100))) || 0;
   const known = Number.isFinite(intrudersLeft);
   return (
     <header className="sg-rh">
-      <div className="sg-rh__bar-label">
-        <span>{t('CREW TASKS')}</span>
-        <span>{percent}%</span>
-      </div>
-      <div
-        className="sg-rh__track"
-        role="progressbar"
-        aria-valuenow={crewScore}
-        aria-valuemin="0"
-        aria-valuemax={goal}
-        aria-label={t('Progress: {percentage}%', { percentage: percent })}
-      >
-        <div key={crewScore} className={`sg-rh__fill ${crewScore > 0 ? 'sg-bounce' : ''}`} style={{ width: `${percent}%` }} />
-      </div>
-      <span className="sg-rh__mine sg-num" data-testid="tasks-you-did">
-        {t("You've done {count}", { count: tasksDone || 0 })}
-      </span>
       <div className="sg-rh__row">
         {!tutorialMode && <LeaveGameButton />}
         <span className="sg-rh__room">
@@ -157,6 +142,20 @@ function RoundHeader({ crewScore, taskGoal, tasksDone, roomCode, intrudersLeft, 
           <small>{t('STILL AMONG YOU')}</small>
         </span>
         <Face playerState={playerState} selfieAccess={selfieAccess} />
+      </div>
+      <div className="sg-rh__bar">
+        <span>{t('CREW TASKS')}</span>
+        <div
+          className="sg-rh__track"
+          role="progressbar"
+          aria-valuenow={crewScore}
+          aria-valuemin="0"
+          aria-valuemax={goal}
+          aria-label={t('Progress: {percentage}%', { percentage: percent })}
+        >
+          <div key={crewScore} className={`sg-rh__fill ${crewScore > 0 ? 'sg-bounce' : ''}`} style={{ width: `${percent}%` }} />
+        </div>
+        <span className="sg-num">{percent}%</span>
       </div>
     </header>
   );
@@ -211,10 +210,9 @@ function PriorityCard({ task, timeLeft, seconds, picked, locked, onPick, current
     <div className={`sg-pri ${picked ? 'is-picked' : ''} ${urgent ? 'is-urgent' : ''}`} data-testid="priority-task">
       <button type="button" className="sg-tcard__pick" onClick={onPick} disabled={locked} aria-pressed={picked} style={{ position: 'relative', zIndex: 3 }}>
         <span className="sg-pri__top">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <StarFilled size={14} /> {t('PRIORITY · +1 AND A SWAP')}
-          </span>
-          <span className="sg-pri__time">{mins}:{secs}</span>
+          <span className="sg-pri__label"><StarFilled size={13} /> {t('PRIORITY')}</span>
+          <span className="sg-pri__reward">{t('+1 and a swap')}</span>
+          <span className="sg-pri__time sg-num">{mins}:{secs}</span>
         </span>
         <span className="sg-tcard__text" data-testid={current ? 'current-task' : undefined}>{task.task}</span>
         <span className="sg-tcard__meta">
@@ -247,22 +245,32 @@ function IntruderCard({ card, armed, onTap }) {
   );
 }
 
-// An intruder's "You've done" counter counts the cards they play and their kills, kept on this
-// phone only, so a glance at their header looks like any crewmate's. It never reaches stats.
-function useIntruderCount(roundId, active) {
-  const key = `sp_done_${roundId || ''}`;
-  const read = () => {
-    try { return Number(sessionStorage.getItem(key)) || 0; } catch (e) { return 0; }
-  };
-  const [count, setCount] = useState(read);
-  useEffect(() => { setCount(read()); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const bump = () => {
-    if (!active) return;
-    const next = read() + 1;
-    try { sessionStorage.setItem(key, String(next)); } catch (e) { /* private mode */ }
-    setCount(next);
-  };
-  return [count, bump];
+// What an intruder's cards have running, where a crewmate has CALL MEETING: name, place, time left.
+function effectTime(card) {
+  if (!card.countdown || !(card.time_left > 0)) return t('Active');
+  return `${Math.floor(card.time_left / 60)}:${String(card.time_left % 60).padStart(2, '0')}`;
+}
+
+function EffectsStrip({ cards }) {
+  const live = (cards || []).filter((card) => card && (card.time_left == null || card.time_left > 0));
+  return (
+    <section className="sg-fx" data-testid="active-effects" aria-label={t('Active Effects')}>
+      <span className="sg-fx__label">{t('Active Effects')}</span>
+      {live.length === 0 ? (
+        <span className="sg-fx__none">{t('No effects right now')}</span>
+      ) : (
+        <ul className="sg-fx__list">
+          {live.map((card) => (
+            <li key={card.id} className="sg-fx__item" data-testid="active-effect">
+              <b>{cardName(card.action)}</b>
+              {card.location && <span className="sg-fx__where"><MapPin size={13} /> {card.location}</span>}
+              <span className="sg-fx__time sg-num">{effectTime(card)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 // How many seconds the Priority task has left, counted down here between the server's updates.
@@ -306,11 +314,14 @@ const CrewmemberPage = ({
     completeTask,
     taskCompletionPending,
     taskCompletionError,
+    clearTaskCompletionError,
     deniedLocation,
+    activeCards,
     meetingState,
     intrudersLeft,
     selfieAccess,
     swapTask,
+    clearStolen,
     selectTask,
     tasksStolenAt = 0,
     tasksReshuffledAt = 0,
@@ -335,12 +346,9 @@ const CrewmemberPage = ({
   const [swapping, setSwapping] = useState(false);
   const [nudge, setNudge] = useState(false);
   const armTimer = useRef(null);
-  const [intruderDone, bumpIntruderDone] = useIntruderCount(roundId, sus && !tutorialMode);
-  const { open: openCardSheet, sheet } = useCardSheets(game);
-  const openCard = (card) => {
-    if (!needsSheet(card)) bumpIntruderDone();
-    openCardSheet(card);
-  };
+  const { open: openCard, sheet } = useCardSheets(game);
+  // The tutorial still teaches the vent; in a real game the intruder plays cards from the hand.
+  const ventButton = sus && tutorialMode;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -351,7 +359,6 @@ const CrewmemberPage = ({
   const hand = handState?.hand?.length ? handState.hand : (task?.task ? [task] : []);
   const priority = handState?.priority || null;
   const swaps = handState?.swaps || 0;
-  const tasksDone = handState?.tasks_done || 0;
   const stolen = handState?.stolen || null;
   const priorityLeft = usePriorityClock(priority, handState?.received_at, !!meetingState);
   const showPriority = !!priority && priorityLeft > 0;
@@ -360,29 +367,50 @@ const CrewmemberPage = ({
   const view = frozen || live;
   const lastShown = useRef(live);
 
-  // An intruder stole this hand: keep the old tasks on screen while they shimmer, then deal.
-  const stealSeen = useRef(tasksStolenAt);
-  useLayoutEffect(() => {
-    if (!tasksStolenAt || tasksStolenAt === stealSeen.current) return undefined;
-    stealSeen.current = tasksStolenAt;
+  // An intruder stole or reshuffled this hand: keep the old tasks on screen while they shimmer
+  // and the screen glitches, then deal the new ones.
+  const glitchTimer = useRef(null);
+  useEffect(() => () => clearTimeout(glitchTimer.current), []);
+  const glitchHand = (message) => {
+    clearTimeout(glitchTimer.current);
     setFrozen({ ...lastShown.current, lifted: null });
     setStealing(true);
     setPickedId(null);
-    const timer = setTimeout(() => {
+    glitchTimer.current = setTimeout(() => {
       setStealing(false);
       setFrozen(null);
-      setToast(t('An intruder stole your tasks. Here are new ones.'));
+      setToast(message);
     }, STEAL_MS);
-    return () => clearTimeout(timer);
-  }, [tasksStolenAt]);
+  };
+
+  const stealSeen = useRef(tasksStolenAt);
+  useLayoutEffect(() => {
+    if (!tasksStolenAt || tasksStolenAt === stealSeen.current) return;
+    stealSeen.current = tasksStolenAt;
+    glitchHand(t('An intruder stole your tasks. Here are new ones.'));
+  }, [tasksStolenAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shuffleSeen = useRef(tasksReshuffledAt);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!tasksReshuffledAt || tasksReshuffledAt === shuffleSeen.current) return;
     shuffleSeen.current = tasksReshuffledAt;
-    setPickedId(null);
-    if (!sus) setToast(t('An intruder reshuffled everyone’s tasks.'));
-  }, [tasksReshuffledAt, sus]);
+    if (sus) setPickedId(null);
+    else glitchHand(t('An intruder reshuffled everyone’s tasks.'));
+  }, [tasksReshuffledAt, sus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A "task not recorded" note goes away by itself, and as soon as what it was about changes
+  // (a lock starts or ends, another task is picked), so it never sits there stale.
+  useEffect(() => {
+    if (!taskCompletionError || !clearTaskCompletionError) return undefined;
+    const timer = setTimeout(clearTaskCompletionError, ERROR_MS);
+    return () => clearTimeout(timer);
+  }, [taskCompletionError, clearTaskCompletionError]);
+  const errorContext = useRef(null);
+  useEffect(() => {
+    const key = `${deniedLocation || ''}|${pickedId || ''}`;
+    if (errorContext.current !== null && errorContext.current !== key) clearTaskCompletionError?.();
+    errorContext.current = key;
+  }, [deniedLocation, pickedId, clearTaskCompletionError]);
 
   useEffect(() => {
     if (!frozen) lastShown.current = live;
@@ -424,15 +452,15 @@ const CrewmemberPage = ({
     if (meetingsOff) {
       reportEliminated();
     } else if (sus) {
-      setShowSusPage(true);
+      if (ventButton) setShowSusPage(true);
     } else {
       handleCallMeeting();
     }
   };
 
   const handleHold = () => {
-    if (sus) setShowSusPage(true);
-    else setPeekRole(true);
+    if (ventButton) setShowSusPage(true);
+    else if (!sus) setPeekRole(true);
   };
 
   const handleCompleteTask = async () => {
@@ -449,7 +477,6 @@ const CrewmemberPage = ({
       if (killCooldown > 0) return false;
       socket.emit("kill_player", { player_id: localStorage.getItem("player_id") });
       setKillCooldown(KILL_COOLDOWN);
-      bumpIntruderDone();
       return true;
     }
 
@@ -542,7 +569,8 @@ const CrewmemberPage = ({
   // An intruder's hand looks like a crewmate's: cards as tasks, then stolen tasks, then empty slots.
   const renderIntruderHand = () => {
     const cards = parseCards(playerState?.cards);
-    const stolenTasks = (stolen?.tasks || []).slice(0, Math.max(0, HAND_SIZE - cards.length));
+    // Every stolen task shows, even with a full hand of cards, until the intruder puts them away.
+    const stolenTasks = stolen?.tasks || [];
     const empty = Math.max(0, HAND_SIZE - cards.length - stolenTasks.length);
     return (
       <div className="sg-hand" data-testid="task-hand">
@@ -563,6 +591,11 @@ const CrewmemberPage = ({
             </span>
           </div>
         ))}
+        {stolenTasks.length > 0 && clearStolen && (
+          <button type="button" className="sg-hand__putaway" onClick={() => clearStolen()} data-testid="clear-stolen">
+            {t('Put these away')}
+          </button>
+        )}
         {Array.from({ length: empty }, (_, index) => (
           <div key={`empty-${index}`} className="sg-tcard is-empty">{t('You may draw a card after a meeting')}</div>
         ))}
@@ -592,7 +625,6 @@ const CrewmemberPage = ({
       <RoundHeader
         crewScore={crewScore}
         taskGoal={taskGoal}
-        tasksDone={sus ? intruderDone : tasksDone}
         roomCode={roomCode}
         intrudersLeft={intrudersLeft}
         playerState={playerState}
@@ -601,14 +633,18 @@ const CrewmemberPage = ({
       />
 
       <div className="flex flex-col items-center" style={{ gap: 10 }}>
-        <MeetingButton
-          label={buttonLabel}
-          onTap={handleTap}
-          onHold={handleHold}
-          onRelease={() => setPeekRole(false)}
-          highlight={highlightTopAction}
-          quiet={meetingsOff}
-        />
+        {sus && !ventButton ? (
+          <EffectsStrip cards={activeCards} />
+        ) : (
+          <MeetingButton
+            label={buttonLabel}
+            onTap={handleTap}
+            onHold={handleHold}
+            onRelease={() => setPeekRole(false)}
+            highlight={highlightTopAction}
+            quiet={meetingsOff}
+          />
+        )}
         {meetingsOff && (
           <p data-testid="last-stand-tasks-left" className="sg-lede">
             {tn(lastStandTasksLeft, 'Last stand: {count} task to win', 'Last stand: {count} tasks to win')}

@@ -414,22 +414,22 @@
   --sg-steal: #b04cff;
 }
 .sg-round.sg-deep { background: var(--sg-deep); }
-.sg-rh { display: grid; gap: 10px; width: 100%; max-width: 36rem; margin: 0 auto; }
-.sg-rh__bar-label { display: flex; align-items: baseline; justify-content: space-between; font-weight: 900; }
-.sg-rh__bar-label span:first-child { font-size: 12px; letter-spacing: 0.14em; }
-.sg-rh__bar-label span:last-child { font-size: 18px; font-variant-numeric: tabular-nums; }
-.sg-rh__track { height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
-.sg-rh__fill { position: relative; height: 10px; border-radius: 5px; background: #fff; overflow: hidden;
+/* Slim on purpose: one row for room, intruders and photo, then one thin line for the crew's bar. */
+.sg-rh { display: grid; gap: 8px; width: 100%; max-width: 36rem; margin: 0 auto; }
+.sg-rh__bar { display: flex; align-items: center; gap: 10px; font-weight: 900; }
+.sg-rh__bar > span:first-child { font-size: 10px; letter-spacing: 0.14em; opacity: 0.8; white-space: nowrap; }
+.sg-rh__bar > span:last-child { font-size: 13px; min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+.sg-rh__track { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
+.sg-rh__fill { position: relative; height: 6px; border-radius: 3px; background: #fff; overflow: hidden;
   transition: width 0.7s cubic-bezier(.34, 1.56, .64, 1); }
 .sg-rh__fill::after { content: ""; position: absolute; inset: 0; transform: translateX(-120%);
   background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.9) 50%, transparent 70%);
   animation: sg-bar-shine 3.2s ease-in-out infinite; }
-.sg-rh__mine { justify-self: end; font-size: 12px; font-weight: 800; opacity: 0.75; margin-top: -4px; }
-.sg-rh__row { display: flex; align-items: center; gap: 12px; }
+.sg-rh__row { display: flex; align-items: center; gap: 10px; }
 .sg-rh__room { display: grid; gap: 1px; }
 .sg-rh__room small { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; opacity: 0.7; }
-.sg-rh__room b { font-size: 20px; font-weight: 900; letter-spacing: 0.08em; }
-.sg-rh__pill { position: relative; margin-left: auto; display: grid; justify-items: center; gap: 1px; padding: 7px 16px; border-radius: 18px;
+.sg-rh__room b { font-size: 17px; font-weight: 900; letter-spacing: 0.08em; }
+.sg-rh__pill { position: relative; margin-left: auto; display: grid; justify-items: center; gap: 1px; padding: 5px 12px; border-radius: 14px;
   background: var(--sg-out); color: #fff; line-height: 1.05; }
 /* The glow sits on its own layer and only its opacity animates, so the browser can run it off the main
    thread. Animating box-shadow itself restyled and repainted every phone 60 times a second for the
@@ -437,9 +437,9 @@
 .sg-rh__pill::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   box-shadow: 0 0 16px 2px rgba(224, 38, 58, 0.7); opacity: 0; will-change: opacity;
   animation: sg-pill-glow 2.4s ease-in-out infinite; }
-.sg-rh__pill b { font-size: 18px; font-weight: 900; }
-.sg-rh__pill small { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; opacity: 0.9; }
-.sg-rh__face { width: 50px; height: 50px; border-radius: 50%; overflow: hidden; border: 3px solid #fff; flex-shrink: 0; }
+.sg-rh__pill b { font-size: 15px; font-weight: 900; }
+.sg-rh__pill small { font-size: 9px; font-weight: 800; letter-spacing: 0.06em; opacity: 0.9; }
+.sg-rh__face { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; border: 2px solid #fff; flex-shrink: 0; }
 .sg-rh__face img, .sg-rh__face svg { width: 100%; height: 100%; object-fit: cover; display: block; }
 @keyframes sg-bar-shine { 0% { transform: translateX(-120%); } 50%, 100% { transform: translateX(120%); } }
 @keyframes sg-pill-glow { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
@@ -487,14 +487,29 @@
   background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.65) 50%, transparent 62%);
   animation: sg-bar-shine 2.6s ease-in-out infinite; }
 .sg-pri.is-urgent { animation: sg-pri-pulse 800ms ease-in-out infinite; }
-.sg-pri__top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 900; letter-spacing: 0.12em; }
-.sg-pri__time { font-size: 20px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.sg-pri__top { display: flex; align-items: center; gap: 8px; font-weight: 900; }
+.sg-pri__label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; letter-spacing: 0.14em; white-space: nowrap; }
+.sg-pri__reward { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(26, 20, 0, 0.12); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sg-pri__time { margin-left: auto; font-size: 18px; line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .sg-pri.is-urgent .sg-pri__time { color: var(--sg-out); }
 .sg-pri__bar { height: 6px; border-radius: 3px; background: rgba(26, 20, 0, 0.15); overflow: hidden; margin-top: 10px; }
 .sg-pri__bar > div { height: 6px; background: var(--sg-ink); transition: width 1s linear, background-color .3s; }
 .sg-pri.is-urgent .sg-pri__bar > div { background: var(--sg-out); }
 @keyframes sg-pri-in { 0% { opacity: 0; transform: translateY(-18px) scale(.88); } 100% { opacity: 1; transform: none; } }
 @keyframes sg-pri-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+
+/* An intruder's effects strip, where a crewmate has CALL MEETING */
+.sg-fx { width: 100%; max-width: 36rem; display: grid; gap: 6px; padding: 10px 14px; border-radius: 18px; background: rgba(0, 0, 0, 0.28); }
+.sg-fx__label { font-size: 10px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.75; }
+.sg-fx__none { font-size: 14px; font-weight: 700; opacity: 0.7; }
+.sg-fx__list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sg-fx__item { display: flex; align-items: center; gap: 8px; font-size: 15px; min-width: 0; }
+.sg-fx__item b { font-weight: 900; white-space: nowrap; }
+.sg-fx__where { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; opacity: 0.85; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-fx__time { margin-left: auto; font-weight: 900; }
+.sg-hand__putaway { justify-self: end; min-height: 40px; padding: 6px 14px; border-radius: 14px; border: 2px solid rgba(255, 255, 255, 0.6);
+  background: transparent; color: #fff; font-weight: 800; font-size: 14px; }
 
 /* Tasks stolen: the hand shimmers into runes, then new tasks drop in */
 .sg-hand.is-stolen .sg-tcard { animation: sg-steal-glow 500ms ease-in-out infinite; }

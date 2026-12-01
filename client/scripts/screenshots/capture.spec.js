@@ -68,7 +68,7 @@ test('capture gameplay screens', async ({ browser }) => {
     const code = await host.evaluate(() => localStorage.getItem('room_code'));
     await host.getByPlaceholder(/name/i).first().fill('Maya');
     await shot(host, 'name-screen');
-    await host.getByText('Next: Choose Avatar').click();
+    await h.nextToAvatars(host);
     await shot(host, 'avatar-screen');
     await host.getByRole('button', { name: 'Join Game', exact: true }).click();
     await expect(host.getByText('You', { exact: true })).toBeVisible();
@@ -120,13 +120,17 @@ test('capture gameplay screens', async ({ browser }) => {
     }
     for (const phone of langPhone.keys()) await setLanguage(phone, 'en');
     if (!intruder) {
-        for (const phone of langPhone.keys()) if (await phone.getByText('ENTER VENT').isVisible()) intruder = phone;
+        for (const phone of langPhone.keys()) if (await phone.getByTestId('active-effects').isVisible()) intruder = phone;
     }
     const crew = phones.filter(phone => phone !== intruder);
     const [caller, worker, victim] = crew;
 
+    // A crewmate taps the task they're doing, so the slider is ready.
+    const pickTask = async () => { await worker.getByTestId('hand-task').first().getByRole('button').first().click(); };
+    await pickTask();
     await shot(worker, 'crew-task');
-    await localized(worker, 'crew-task');
+    await localized(worker, 'crew-task', pickTask);
+    await pickTask();
     await shot(intruder, 'intruder-objective');
     await h.swipe(worker);
     await h.sleep(1500);
@@ -134,21 +138,16 @@ test('capture gameplay screens', async ({ browser }) => {
     for (const phone of [...crew.slice(3), ...crew.slice(3)]) { await h.swipe(phone); await h.sleep(900); }
     await shot(reactor, 'reactor');
 
-    await h.openVent(intruder);
+    // The intruder's hand of cards, with an Area Denial running in the effects strip up top.
+    if (await intruder.getByTestId('hand-card').filter({ hasText: 'Area Denial' }).count()) {
+        await h.playCard(intruder, 'Area Denial');
+        await h.dismissMessage(intruder);
+    }
+    await expect(intruder.getByTestId('hand-card').first()).toBeVisible();
     await shot(intruder, 'intruder-cards');
-    await intruder.getByText('Close vent', { exact: false }).click();
     await localized(intruder, 'intruder-cards', async () => {
-        // The vent closes on a reload; the top button opens it again (its label is translated).
-        const lang = await intruder.evaluate(() => localStorage.getItem('sus_language'));
-        const label = require(`../../src/i18n/locales/${lang}.json`)['ENTER VENT'] || 'ENTER VENT';
-        const deck = intruder.getByTestId('card-deck');
-        for (let i = 0; i < 4 && !(await deck.isVisible()); i++) {
-            await intruder.getByText(label, { exact: true }).click().catch(() => {});
-            await deck.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
-        }
-        await expect(deck).toBeVisible();
+        await expect(intruder.getByTestId('active-effects')).toBeVisible();
     });
-    // Back in English after the reload, with the vent closed.
 
     // Meltdown from the reactor, then the crew types its codes back in.
     await reactor.getByRole('button', { name: /SABOTAGE CORE/ }).click();

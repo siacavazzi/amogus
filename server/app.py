@@ -1925,6 +1925,21 @@ def handleSelectTask(data):
             player.selected_assignment = assignment_id
 
 
+@socketio.on("clear_stolen")
+@room_event()
+def handleClearStolen(data):
+    """An intruder puts away the tasks they stole (they also go at the next meeting)."""
+    game, player, room = get_game_and_player(data.get('player_id'))
+    if not game or not player:
+        return command_error('Game session not found.')
+    with game.state_lock:
+        if player.stolen:
+            player.stolen = None
+            game.revision += 1
+            task_hand.emit_hand(game, player)
+        return {'ok': True}
+
+
 # ============ CARD HANDLING ============
 
 @socketio.on("play_card")

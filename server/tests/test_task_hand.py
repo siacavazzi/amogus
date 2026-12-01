@@ -162,6 +162,37 @@ class TaskHandTests(SocketGameTestCase):
         self.assertEqual(0, game.crew_score)
         self.assertEqual(blocked['assignment_id'], crew.hand[0]['assignment_id'])
 
+    def test_area_denial_tells_every_phone_when_it_starts_and_when_it_ends(self):
+        # Phones used to learn about the lock only when they next asked for the room (a task tap),
+        # and kept showing it after it ran out (Sam on beta 2026.11.30.88).
+        import time as real_time
+        clients, room, ids, game = self.start()
+        intruder = self.intruders(game)[0]
+        crew = self.crew(game)[0]
+        crew_client = self.client_for_player(clients, ids, crew)
+        self.drain(crew_client)
+        card = self.inject_card(game, intruder, 'Area Denial', location='Kitchen', duration=1, countdown=True)
+        self.emit_as(clients, ids, intruder, 'play_card', {'card_id': card.id})
+        self.assertEqual('Kitchen', game.denied_location)
+        self.assertEqual('Kitchen', self.first_event(self.drain(crew_client), 'active_denial'))
+        for _ in range(40):
+            if game.denied_location is None:
+                break
+            real_time.sleep(0.1)
+        self.assertIsNone(game.denied_location)
+        self.assertEqual('none', self.first_event(self.drain(crew_client), 'active_denial'))
+
+    def test_an_intruder_can_put_stolen_tasks_away(self):
+        clients, room, ids, game = self.start()
+        intruder = self.intruders(game)[0]
+        intruder.stolen = {'from': 'Alex', 'tasks': [{'task': 'One', 'location': 'Hall'}]}
+        client = self.client_for_player(clients, ids, intruder)
+        result = client.emit('clear_stolen', {'player_id': intruder.player_id}, callback=True)
+        self.assertTrue(result.get('ok'))
+        self.assertIsNone(intruder.stolen)
+        shown = self.first_event(self.drain(client), 'task')
+        self.assertIsNone(shown['stolen'])
+
     def test_fake_task_goes_to_the_crewmate_most_due_a_priority(self):
         clients, room, ids, game = self.start()
         intruder = self.intruders(game)[0]

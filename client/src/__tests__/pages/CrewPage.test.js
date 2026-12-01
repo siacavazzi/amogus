@@ -4,13 +4,14 @@
  * Game Flow Context:
  * - This is where crewmates spend most of their game time
  * - Shows current task to complete with location
- * - Has button to call emergency meeting (or enter vent for intruders)
+ * - Has button to call emergency meeting (intruders see their active effects there instead)
  * - Uses a slider to complete tasks (not a button)
  * - Progress bar shows overall crew task completion
  */
 import React from 'react';
 import { act, renderWithContext, screen, fireEvent, waitFor, mockTask } from '../../test-utils';
 import CrewmemberPage from '../../pages/CrewPage';
+import { DataContext } from '../../GameContext';
 
 // Mock the slider component
 jest.mock('../../components/swiper', () => {
@@ -215,10 +216,11 @@ describe('CrewPage', () => {
 
         afterEach(() => jest.useRealTimers());
 
-        it('shows ENTER VENT and a hand that looks like a crewmate\'s, with no real task', () => {
+        it('shows active effects (no vent) and a hand that looks like a crewmate\'s, with no real task', () => {
             renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, intruderContext);
 
-            expect(screen.getByText('ENTER VENT')).toBeInTheDocument();
+            expect(screen.queryByText('ENTER VENT')).not.toBeInTheDocument();
+            expect(screen.getByTestId('active-effects')).toHaveTextContent('No effects right now');
             expect(screen.getByText('Your tasks')).toBeInTheDocument();
             expect(screen.getAllByText('You may draw a card after a meeting')).toHaveLength(3);
             expect(screen.getByText(/Slide to eliminate/i)).toBeInTheDocument();
@@ -272,13 +274,50 @@ describe('CrewPage', () => {
             expect(screen.getAllByText('You may draw a card after a meeting')).toHaveLength(2);
         });
 
-        it('opens the vent on a tap and never calls a meeting', () => {
-            const { contextValue } = renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, intruderContext);
+        it('shows every stolen task even with a full hand of cards, and puts them away on a tap', () => {
+            const cards = ['c1', 'c2', 'c3'].map((id) => JSON.stringify({ id, action: 'EMP', duration: 30 }));
+            const stolenTasks = [
+                { task: 'Fold towels', location: 'Laundry' },
+                { task: 'Water the plants', location: 'Garden' },
+                { task: 'Count the spoons', location: 'Kitchen' },
+            ];
+            const { contextValue } = renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, {
+                ...intruderContext,
+                playerState: { ...intruderContext.playerState, cards },
+                handState: { hand: [], priority: null, swaps: 0, tasks_done: 0, stolen: { from: 'Bob', tasks: stolenTasks } },
+            });
 
-            fireEvent.click(screen.getByText('ENTER VENT').closest('button'));
+            expect(screen.getAllByTestId('hand-card')).toHaveLength(3);
+            expect(screen.getAllByTestId('stolen-task')).toHaveLength(3);
+            expect(screen.queryByText('You may draw a card after a meeting')).not.toBeInTheDocument();
+            fireEvent.click(screen.getByTestId('clear-stolen'));
+            expect(contextValue.clearStolen).toHaveBeenCalled();
+        });
 
-            expect(mockSetShowSusPage).toHaveBeenCalledWith(true);
+        it('lists active effects with place and time left where a crewmate has CALL MEETING', () => {
+            const { contextValue } = renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, {
+                ...intruderContext,
+                activeCards: [
+                    { id: 'a', action: 'Area Denial', location: 'Basement', time_left: 95, countdown: true },
+                    { id: 'b', action: 'Shorten Meltdown', duration: 20 },
+                    { id: 'c', action: 'EMP', time_left: 0, countdown: true },
+                ],
+            });
+
+            const effects = screen.getAllByTestId('active-effect');
+            expect(effects).toHaveLength(2);
+            expect(effects[0]).toHaveTextContent('Basement');
+            expect(effects[0]).toHaveTextContent('1:35');
+            expect(effects[1]).toHaveTextContent('Active');
+            fireEvent.click(screen.getByTestId('active-effects'));
+            expect(mockSetShowSusPage).not.toHaveBeenCalled();
             expect(contextValue.handleCallMeeting).not.toHaveBeenCalled();
+        });
+
+        it('still opens the vent in the tutorial', () => {
+            renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} tutorialMode />, intruderContext);
+            fireEvent.click(screen.getByText('ENTER VENT').closest('button'));
+            expect(mockSetShowSusPage).toHaveBeenCalledWith(true);
         });
 
         it('logs a kill and starts the cooldown without playing a sound', () => {
@@ -323,14 +362,14 @@ describe('CrewPage', () => {
             ...extra,
         });
 
-        it('shows the room, intruders left, the crew bar and your own count', () => {
+        it('shows the room, intruders left and the crew bar, with no count of your own', () => {
             renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, handContext());
 
             expect(screen.getByText('ABCD')).toBeInTheDocument();
             expect(screen.getByTestId('intruders-left')).toHaveTextContent('1 intruder');
             expect(screen.getByTestId('intruders-left')).toHaveTextContent('STILL AMONG YOU');
             expect(screen.getByText('25%')).toBeInTheDocument();
-            expect(screen.getByTestId('tasks-you-did')).toHaveTextContent("You've done 2");
+            expect(screen.queryByText(/You've done/)).not.toBeInTheDocument();
             expect(screen.getAllByTestId('hand-task')).toHaveLength(3);
         });
 
@@ -394,6 +433,56 @@ describe('CrewPage', () => {
             renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, handContext({}, { deniedLocation: 'Laundry' }));
             expect(screen.getByText('Fold towels').closest('button')).toBeDisabled();
             expect(screen.getByText('Locked')).toBeInTheDocument();
+        });
+
+        it('splits the Priority label from its reward so the timer has room', () => {
+            const priority = { task: 'Count the spoons', location: 'Kitchen', assignment_id: 'p1', round_id: 'round-1', time_left: 42, seconds: 60 };
+            renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, handContext({ priority }));
+            expect(screen.getByText('PRIORITY')).toBeInTheDocument();
+            expect(screen.getByText('+1 and a swap')).toBeInTheDocument();
+        });
+
+        it('clears a task-not-recorded note by itself after a few seconds', () => {
+            jest.useFakeTimers();
+            const { contextValue } = renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />,
+                handContext({}, { taskCompletionError: 'Task was not recorded. That area is blocked right now.' }));
+            expect(screen.getByRole('alert')).toHaveTextContent('That area is blocked right now');
+            act(() => { jest.advanceTimersByTime(4100); });
+            expect(contextValue.clearTaskCompletionError).toHaveBeenCalled();
+            jest.useRealTimers();
+        });
+
+        it('clears a task-not-recorded note as soon as another task is picked or the lock ends', () => {
+            const ctx = handContext({}, { taskCompletionError: 'That area is blocked right now.', deniedLocation: 'Laundry' });
+            const { contextValue, rerender } = renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, ctx);
+            expect(contextValue.clearTaskCompletionError).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByText('Water the plants'));
+            expect(contextValue.clearTaskCompletionError).toHaveBeenCalledTimes(1);
+            rerender(
+                <DataContext.Provider value={{ ...contextValue, deniedLocation: undefined }}>
+                    <CrewmemberPage setShowSusPage={mockSetShowSusPage} />
+                </DataContext.Provider>
+            );
+            expect(contextValue.clearTaskCompletionError).toHaveBeenCalledTimes(2);
+            expect(screen.queryByText('Locked')).not.toBeInTheDocument();
+        });
+
+        it('glitches the hand when an intruder reshuffles, then shows the new tasks', () => {
+            jest.useFakeTimers();
+            const { contextValue, rerender } = renderWithContext(<CrewmemberPage setShowSusPage={mockSetShowSusPage} />, handContext({}, { tasksReshuffledAt: 0 }));
+            const fresh = [{ task: 'Sweep the porch', location: 'Porch', assignment_id: 'n1', round_id: 'round-1' }];
+            rerender(
+                <DataContext.Provider value={{ ...contextValue, tasksReshuffledAt: 123, handState: { ...contextValue.handState, hand: fresh } }}>
+                    <CrewmemberPage setShowSusPage={mockSetShowSusPage} />
+                </DataContext.Provider>
+            );
+            expect(screen.getByTestId('task-hand')).toHaveClass('is-stolen');
+            expect(screen.getByText('Fold towels')).toBeInTheDocument();
+            act(() => { jest.advanceTimersByTime(1600); });
+            expect(screen.getByTestId('task-hand')).not.toHaveClass('is-stolen');
+            expect(screen.getByText('Sweep the porch')).toBeInTheDocument();
+            expect(screen.getByRole('status')).toHaveTextContent('reshuffled');
+            jest.useRealTimers();
         });
     });
 
