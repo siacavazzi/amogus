@@ -1550,6 +1550,7 @@ def start_room(game, test_mode=False):
     game.task_creation_mode = False
     game.card_deck = CardDeck(game.locations, game.socket, game)
     game.game_running = True
+    game.play_started_monotonic = time.monotonic()
     game.test_mode = test_mode
     game.assignRoles()
     for player in game.players:

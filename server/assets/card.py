@@ -362,7 +362,7 @@ class Card:
         if not location or location == 'Other':
             send_message_to_player(self.socket, player, "Choose an area for the Rally.")
             return False
-        seconds = self.game.round_seconds() or 0
+        seconds = self.game.play_seconds() or 0
         if seconds < RALLY_EARLIEST_SECONDS:
             send_message_to_player(self.socket, player, "Rally works after the first minute. Keep the card for later.")
             return False

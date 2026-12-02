@@ -112,7 +112,9 @@ class Game:
         self.room_opened_at = None
         self.round_started_at = None
         self.round_started_monotonic = None
+        self.play_started_monotonic = None
         self.round_ended_monotonic = None
+        self.play_started_monotonic = None
         self.last_gameplay_at = None
         self._round_metrics = {}
         self.last_activity = time.time()
@@ -333,6 +335,13 @@ class Game:
         start = getattr(self, 'round_started_monotonic', None)
         return round(max(0, time.monotonic() - start), 3) if start is not None else None
 
+    def play_seconds(self):
+        """Seconds since the host started this round, for game rules. Unlike round_seconds (the
+        stats clock, which only runs for counted rounds of 3+ players outside test mode), this
+        runs in every round, so a rule timed on it works in test games and small games too."""
+        start = getattr(self, 'play_started_monotonic', None)
+        return round(max(0, time.monotonic() - start), 3) if start is not None else None
+
     def intruders_left(self):
         """Intruders still among the living, for the round screen. None (shown as "?") once someone
         joined mid-round: a count that went up would point at the latecomer."""
@@ -405,6 +414,7 @@ class Game:
         self.round_started_at = None
         self.round_started_monotonic = None
         self.round_ended_monotonic = None
+        self.play_started_monotonic = None
         self.last_gameplay_at = None
         self._round_metrics = {}
 
