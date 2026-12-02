@@ -51,9 +51,14 @@ Cards:
 | EMP | IEM | PEM | EMP | EMP | PEM | EMP | EMP |
 | Area Denial | Zone interdite | Zona prohibida | Sperrzone | Zonă interzisă | Zona proibida | Sperret område | Avspärrat område |
 | Fake Task | Fausse tâche | Tarea falsa | Falsche Aufgabe | Sarcină falsă | Tarefa falsa | Falsk oppgave | Falsk uppgift |
+| Steal Tasks | Voler des tâches | Robar tareas | Aufgaben stehlen | Fură sarcini | Roubar tarefas | Stjel oppgaver | Stjäl uppgifter |
+| Reshuffle | Redistribution | Barajar | Neu mischen | Amestecă | Embaralhar | Stokk om | Blanda om |
+| Rally | Rassemblement | Concentración | Sammeln | Adunare | Concentração | Samling | Samling |
 | Taunt Message | Message moqueur | Mensaje burlón | Spott-Nachricht | Mesaj batjocoritor | Mensagem provocadora | Ertemelding | Hånmeddelande |
 | Remote Sabotage | Sabotage à distance | Sabotaje remoto | Fernsabotage | Sabotaj de la distanță | Sabotagem remota | Fjernsabotasje | Fjärrsabotage |
 | Shorten Meltdown | Fusion accélérée | Fusión acelerada | Schnelle Kernschmelze | Topire rapidă | Fusão acelerada | Raskere nedsmelting | Snabbare härdsmälta |
+
+Every surface uses the name printed on the card: the card face, "You drew" and "played" pop-ups, the spectator feed, host settings and the how-to-play page. The server keeps internal actions (`Self Report` is shown as Emergency Meeting); the phone maps them with `cardName()` in `client/src/utils/cardCopy.js`.
 
 ### Spanish is neutral
 

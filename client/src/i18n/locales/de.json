@@ -308,8 +308,6 @@
   "A mixed deck without meltdown cards.": "Ein gemischtes Deck ohne Kernschmelze-Karten.",
   "Custom": "Benutzerdefiniert",
   "Set exact card counts manually.": "Lege die Anzahl jeder Karte selbst fest.",
-  "Self Report": "Notfall-Meeting",
-  "Call a body-found meeting.": "Beruft ein Meeting ein, als wäre eine Leiche gefunden worden.",
   "EMP": "EMP",
   "Temporarily disable player devices.": "Legt die Handys der Spieler kurz lahm.",
   "Fake Task": "Falsche Aufgabe",
@@ -1115,5 +1113,6 @@
   "PRIORITY": "PRIORITÄT",
   "+1 and a swap": "+1 und ein Tausch",
   "No effects right now": "Gerade keine Effekte",
-  "Put these away": "Weglegen"
+  "Put these away": "Weglegen",
+  "You drew {card}": "Du hast {card} gezogen"
 }

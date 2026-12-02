@@ -62,6 +62,26 @@ class SecretsAndSabotageTests(SocketGameTestCase):
             self.assertFalse(self.has_event(self.drain(self.client_for_player(clients, ids, player)), 'message'))
         self.assertTrue(self.has_event(self.drain(self.client_for_player(clients, ids, intruder)), 'message'))
 
+    def messages(self, events):
+        # Socket.IO hands 'message' events over as the bare payload, not an argument list.
+        return [e['args'] if isinstance(e['args'], dict) else e['args'][0] for e in events if e['name'] == 'message']
+
+    def test_card_pop_ups_carry_the_card_so_the_phone_can_show_its_printed_name(self):
+        clients, room, ids, game = self.setup_started_game(8, config={'num_intruders': 2})
+        first, second = self.intruders(game)
+        card = self.inject_card(game, first, 'Area Denial', location='Kitchen', duration=60, countdown=True)
+        self.drain_all(clients)
+        self.client_for_player(clients, ids, first).emit('play_card', {'player_id': first.player_id, 'card_id': card.id})
+        played = self.messages(self.drain(self.client_for_player(clients, ids, second)))
+        self.assertIn({'kind': 'card_played', 'card': 'Area Denial', 'name': first.username},
+                      [{k: m.get(k) for k in ('kind', 'card', 'name')} for m in played])
+
+        game.drawCards()
+        drawn = [m for client in (self.client_for_player(clients, ids, p) for p in (first, second))
+                 for m in self.messages(self.drain(client)) if m.get('kind') == 'card_drawn']
+        self.assertTrue(drawn)
+        self.assertTrue(all(m['card'] and m['message'] == f"You drew {m['card']}" for m in drawn))
+
     def test_remote_sabotage_is_refused_without_a_reactor_and_the_card_is_kept(self):
         clients, room, ids, game = self.setup_started_game(4)
         intruder = self.intruders(game)[0]

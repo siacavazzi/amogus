@@ -53,7 +53,7 @@ const CARD_DECK_PRESETS = [
 ];
 
 const CARD_COUNT_CONTROLS = [
-    { key: 'self_report', label: tk('Self Report'), description: tk('Call a body-found meeting.') },
+    { key: 'self_report', label: tk('Emergency Meeting'), description: tk('Call a meeting right now.') },
     { key: 'emp', label: tk('EMP'), description: tk('Temporarily disable player devices.') },
     { key: 'fake_task', label: tk('Fake Task'), description: tk('Send a fake Priority task to a crewmate.') },
     { key: 'taunt_message', label: tk('Taunt Message'), description: tk('Send anonymous taunts to crewmates.') },

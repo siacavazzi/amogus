@@ -5,7 +5,7 @@ import { AudioHandler } from './AudioHandler';
 import FakeTaskReveal from './components/FakeTaskReveal';
 import { GlitchHost } from './signal/Glitch';
 import { markHasPlayedGame } from './tutorial/tutorialStorage';
-import { parseCards } from './utils/cardCopy';
+import { cardMessage, parseCards } from './utils/cardCopy';
 import { isMobile as isMobileDevice } from 'react-device-detect';
 import { getRoomCodeFromSearch, getEntryMethodFromSearch, getLinkTokenFromSearch, clearRoomCodeFromUrl } from './utils/inviteLinks';
 import { createDropTracker, installErrorReporting, sendClientMetric } from './utils/clientMetrics';
@@ -894,7 +894,7 @@ export default function GameContext({ children }) {
 
         socketRef.current.on('message', (data) => {
             if(data.player === localStorage.getItem("player_id")) {
-                isMobile && setDialog({ title: t("Message"), body: data.message });
+                isMobile && setDialog({ title: t("Message"), body: data.card ? cardMessage(data) : data.message });
             }
         });
 

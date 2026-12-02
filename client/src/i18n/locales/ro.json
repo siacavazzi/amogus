@@ -308,8 +308,6 @@
   "A mixed deck without meltdown cards.": "Un pachet mixt fără cărți de topire.",
   "Custom": "Personalizat",
   "Set exact card counts manually.": "Alege manual câte cărți din fiecare.",
-  "Self Report": "Ședință de urgență",
-  "Call a body-found meeting.": "Convoacă o ședință ca și cum s-ar fi găsit un cadavru.",
   "EMP": "EMP",
   "Temporarily disable player devices.": "Dezactivează temporar telefoanele jucătorilor.",
   "Fake Task": "Sarcină falsă",
@@ -1137,5 +1135,6 @@
   "PRIORITY": "PRIORITATE",
   "+1 and a swap": "+1 și un schimb",
   "No effects right now": "Niciun efect acum",
-  "Put these away": "Pune-le deoparte"
+  "Put these away": "Pune-le deoparte",
+  "You drew {card}": "Ai tras {card}"
 }

@@ -308,8 +308,6 @@
   "A mixed deck without meltdown cards.": "Un paquet varié sans cartes de fusion.",
   "Custom": "Personnalisé",
   "Set exact card counts manually.": "Choisis toi-même le nombre de chaque carte.",
-  "Self Report": "Réunion d'urgence",
-  "Call a body-found meeting.": "Lancer une réunion comme si un corps était trouvé.",
   "EMP": "IEM",
   "Temporarily disable player devices.": "Désactive temporairement les téléphones des joueurs.",
   "Fake Task": "Fausse tâche",
@@ -1115,5 +1113,6 @@
   "PRIORITY": "PRIORITÉ",
   "+1 and a swap": "+1 et un échange",
   "No effects right now": "Aucun effet en ce moment",
-  "Put these away": "Ranger celles-ci"
+  "Put these away": "Ranger celles-ci",
+  "You drew {card}": "Tu as pioché {card}"
 }
