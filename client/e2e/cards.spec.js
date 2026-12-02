@@ -11,7 +11,7 @@ test('taunt, fake task, EMP and self report reach the other phones', async ({ br
         host: phones[0], phones, reactor,
         settings: {
             startingCards: 4, cardDrawChance: 0,
-            deck: { 'Taunt Message': 1, 'Fake Task': 1, 'EMP': 1, 'Self Report': 1 },
+            deck: { 'Taunt Message': 1, 'Fake Task': 1, 'EMP': 1, 'Emergency Meeting': 1 },
         },
     });
     await phones[0].getByText('Start Game').click();
