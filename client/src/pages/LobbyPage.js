@@ -21,6 +21,7 @@ import WhatsNew from '../components/WhatsNew';
 import { pendingWhatsNew } from '../utils/whatsNew';
 import { WHATS_NEW } from '../whatsNew';
 import { readLastGame } from '../utils/lastGame';
+import { CODE_INPUT_PROPS } from '../utils/codeInputProps';
 
 function LobbyPage() {
     const [inputRoomCode, setInputRoomCode] = useState(getRoomCodeFromSearch);
@@ -264,16 +265,13 @@ function LobbyPage() {
                     <form onSubmit={handleJoinGame} className="sg-home__join">
                         <label htmlFor="game-entry-code" className="sg-lede">{t('Room code')}</label>
                         <input
-                            type="text"
+                            {...CODE_INPUT_PROPS}
                             id="game-entry-code"
                             value={inputRoomCode}
                             onChange={updateCode}
                             className="sg-home__code sg-num"
                             placeholder="XXXX"
                             maxLength={4}
-                            autoComplete="one-time-code"
-                            autoCapitalize="characters"
-                            spellCheck="false"
                         />
                         <button type="submit" className="sg-btn sg-btn-white" disabled={inputRoomCode.length !== 4 || isJoining}>
                             {isJoining ? t('Joining...') : <>{t('Join Game')} <ArrowRight size={22} /></>}
@@ -340,16 +338,13 @@ function LobbyPage() {
                         <form onSubmit={handleJoinGame} className="sg-home__join">
                             <label htmlFor="game-entry-code" className="sg-lede">{t('Enter Room Code')}</label>
                             <input
-                                type="text"
+                                {...CODE_INPUT_PROPS}
                                 id="game-entry-code"
                                 value={inputRoomCode}
                                 onChange={updateCode}
                                 className="sg-home__code sg-num"
                                 placeholder="XXXX"
                                 maxLength={4}
-                                autoComplete="one-time-code"
-                                autoCapitalize="characters"
-                                spellCheck="false"
                             />
                             <button type="submit" className="sg-btn sg-btn-white" disabled={inputRoomCode.length !== 4 || isJoining}>
                                 {isJoining ? t('Joining...') : <>{t('Join Game')} <ArrowRight size={22} /></>}

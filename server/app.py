@@ -2216,7 +2216,7 @@ def handle_get_my_task_lists(data):
 @socketio.on('load_task_list')
 def handle_load_task_list(data):
     """Load a task list by its code."""
-    code = data.get('code', '').upper()
+    code = task_list_manager.clean_code(data.get('code'))
     if not code:
         emit('error', {'message': 'Task list code required'})
         return
@@ -2441,7 +2441,7 @@ TASK_LIST_VIA = ('preset', 'example', 'saved', 'code', 'generator')
 def handle_apply_task_list_to_game(data):
     """Apply a saved task list to the current game."""
     room_code = game_manager.resolve_room_code(data.get('room_code'))
-    task_list_code = data.get('task_list_code', '').upper()
+    task_list_code = task_list_manager.clean_code(data.get('task_list_code'))
     sid = request.sid
     
     game = game_manager.get_game(room_code)

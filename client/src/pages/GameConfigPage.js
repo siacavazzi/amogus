@@ -10,6 +10,7 @@ import { getLanguage, t, tk } from '../i18n';
 import AccountButton from '../account/AccountButton';
 import SaveListsPrompt from '../account/SaveListsPrompt';
 import { useAccount } from '../account/accountStore';
+import { CODE_INPUT_PROPS } from '../utils/codeInputProps';
 
 const DEFAULT_CARD_DECK_COUNTS = {
     self_report: 4,
@@ -587,14 +588,12 @@ function GameConfigPage() {
                 <div className="hs-inline">
                     <input
                         id="task-list-code"
-                        type="text"
+                        {...CODE_INPUT_PROPS}
                         value={loadTaskListCode}
-                        onChange={(e) => setLoadTaskListCode(e.target.value.toUpperCase())}
+                        onChange={(e) => setLoadTaskListCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                         onKeyPress={(e) => e.key === 'Enter' && loadTaskListByCode()}
                         placeholder={t('6-letter code')}
                         maxLength={6}
-                        autoCapitalize="characters"
-                        spellCheck="false"
                         className="hs-input hs-input--code"
                     />
                     <button
