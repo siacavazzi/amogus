@@ -308,8 +308,6 @@
   "A mixed deck without meltdown cards.": "En blandad kortlek utan härdsmältekort.",
   "Custom": "Anpassad",
   "Set exact card counts manually.": "Välj exakt antal kort själv.",
-  "Self Report": "Nödmöte",
-  "Call a body-found meeting.": "Kalla till ett möte om en eliminerad spelare.",
   "EMP": "EMP",
   "Temporarily disable player devices.": "Slå ut spelarnas enheter en stund.",
   "Fake Task": "Falsk uppgift",
@@ -1115,5 +1113,6 @@
   "PRIORITY": "PRIORITET",
   "+1 and a swap": "+1 och ett byte",
   "No effects right now": "Inga effekter just nu",
-  "Put these away": "Lägg undan dem"
+  "Put these away": "Lägg undan dem",
+  "You drew {card}": "Du drog {card}"
 }

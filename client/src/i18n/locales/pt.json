@@ -308,8 +308,6 @@
   "A mixed deck without meltdown cards.": "Um baralho misto sem cartas de fusão.",
   "Custom": "Personalizado",
   "Set exact card counts manually.": "Escolha à mão quantas cartas de cada.",
-  "Self Report": "Reunião de emergência",
-  "Call a body-found meeting.": "Chame uma reunião como se tivessem achado um corpo.",
   "EMP": "PEM",
   "Temporarily disable player devices.": "Desativa por um tempo os celulares dos jogadores.",
   "Fake Task": "Tarefa falsa",
@@ -994,7 +992,7 @@
   "Steal Tasks": "Roubar tarefas",
   "Steal": "Roubar",
   "You see their tasks until the next meeting. They get new ones and never learn who took them.": "Você vê as tarefas dele até a próxima reunião. Ele recebe tarefas novas e nunca descobre quem pegou.",
-  "Rally": "Reunir",
+  "Rally": "Concentração",
   "Every crewmate gets a real Priority task there at once. Each one who makes it earns a point.": "Cada tripulante recebe ao mesmo tempo uma tarefa Prioritária real lá. Cada um que conseguir ganha um ponto.",
   "CREW TASKS": "TAREFAS DA TRIPULAÇÃO",
   "ROOM": "SALA",
@@ -1115,5 +1113,6 @@
   "PRIORITY": "PRIORIDADE",
   "+1 and a swap": "+1 e uma troca",
   "No effects right now": "Nenhum efeito agora",
-  "Put these away": "Guardar estas"
+  "Put these away": "Guardar estas",
+  "You drew {card}": "Você pegou {card}"
 }

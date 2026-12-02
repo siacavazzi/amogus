@@ -171,7 +171,8 @@ class Card:
     def notify_intruders(self, player):
         for other_player in self.game.players:
             if (other_player is not player) and other_player.sus and other_player.alive:
-                send_message_to_player(self.socket, other_player, f"{player.username} played {self.action}")
+                send_message_to_player(self.socket, other_player, f"{player.username} played {self.action}",
+                                       kind='card_played', card=self.action, name=player.username)
 
 
     def play_card(self, player, extra_data=None):
@@ -254,7 +255,7 @@ class Card:
                 player.cards.pop(0)
                 card= self.card_deck.draw_card()
                 if card:
-                    send_message_to_player(self.socket, player, f"You drew: {card.action}")
+                    send_message_to_player(self.socket, player, f"You drew {card.action}", kind='card_drawn', card=card.action)
                     player.cards.append(card)
 
         elif self.action == 'Shorten Meltdown':

@@ -61,6 +61,14 @@ export function cardName(action) {
     return CARD_COPY[action]?.name() || (action || '').replace('_', ' ');
 }
 
+// A card pop-up from the server ({ kind, card, name }) in the card's own name, so "You drew"
+// says "Emergency Meeting" like the card does, not the internal "Self Report".
+export function cardMessage({ kind, card, name, message } = {}) {
+    if (kind === 'card_drawn') return t('You drew {card}', { card: cardName(card) });
+    if (kind === 'card_played' && name) return t('{name} played {card}', { name, card: cardName(card) });
+    return message || '';
+}
+
 // { name, does, when } for a card object from the server ({ action, text, location, duration }).
 export function cardCopy(card = {}) {
     const copy = CARD_COPY[card.action];

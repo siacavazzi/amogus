@@ -834,7 +834,7 @@ class Game:
             card = self.card_deck.draw_card(probability)
             if card:
                 intruder.cards.append(card)
-                send_message_to_player(self.socket, intruder, f"You drew {card.action}")
+                send_message_to_player(self.socket, intruder, f"You drew {card.action}", kind='card_drawn', card=card.action)
 
         self.emit_player_list()
 

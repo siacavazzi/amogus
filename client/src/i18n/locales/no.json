@@ -308,8 +308,6 @@
   "A mixed deck without meltdown cards.": "En blandet bunke uten nedsmeltingskort.",
   "Custom": "Egendefinert",
   "Set exact card counts manually.": "Velg nøyaktig antall kort selv.",
-  "Self Report": "Nødmøte",
-  "Call a body-found meeting.": "Kall inn et møte om en eliminert spiller.",
   "EMP": "EMP",
   "Temporarily disable player devices.": "Slå ut spillernes enheter en stund.",
   "Fake Task": "Falsk oppgave",
@@ -1115,5 +1113,6 @@
   "PRIORITY": "PRIORITET",
   "+1 and a swap": "+1 og et bytte",
   "No effects right now": "Ingen effekter nå",
-  "Put these away": "Legg dem bort"
+  "Put these away": "Legg dem bort",
+  "You drew {card}": "Du trakk {card}"
 }
