@@ -126,6 +126,23 @@ describe('LobbyPage', () => {
             }));
         });
 
+        it('tells phones not to autocorrect, capitalize words or suggest codes in the room code box', () => {
+            renderWithContext(<LobbyPage />);
+            const input = screen.getByPlaceholderText('XXXX');
+            expect(input).toHaveAttribute('autocorrect', 'off');
+            expect(input).toHaveAttribute('autocomplete', 'off');
+            expect(input).toHaveAttribute('autocapitalize', 'characters');
+            expect(input).toHaveAttribute('spellcheck', 'false');
+            expect(input).toHaveAttribute('enterkeyhint', 'go');
+        });
+
+        it('drops spaces and dashes a keyboard adds to the code', () => {
+            const { contextValue } = renderWithContext(<LobbyPage />);
+            fireEvent.change(screen.getByPlaceholderText('XXXX'), { target: { value: ' he-ar ' } });
+            fireEvent.click(screen.getByRole('button', { name: /Join Game/i }));
+            expect(contextValue.socket.emit).toHaveBeenCalledWith('join_game', expect.objectContaining({ room_code: 'HEAR' }));
+        });
+
         it('converts room code to uppercase automatically', () => {
             const { contextValue } = renderWithContext(<LobbyPage />);
             

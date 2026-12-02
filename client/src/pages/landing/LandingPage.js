@@ -8,6 +8,7 @@ import { ArrowRight } from '../../signal/icons';
 import WelcomeBackCard from '../../components/WelcomeBackCard';
 import WhatsNew from '../../components/WhatsNew';
 import { ROOM_QUERY_PARAM, VIA_QUERY_PARAM } from '../../utils/inviteLinks';
+import { CODE_INPUT_PROPS } from '../../utils/codeInputProps';
 
 // Screens captured from a real 8-phone game on the current build (public/images/landing).
 const img = (name) => `/images/landing/${name}.webp`;
@@ -185,10 +186,7 @@ function JoinForm() {
                     value={clean}
                     onChange={(e) => setCode(e.target.value)}
                     placeholder="CODE"
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck="false"
-                    inputMode="text"
+                    {...CODE_INPUT_PROPS}
                     maxLength={4}
                 />
                 <button type="submit" className="sl-btn sl-btn--ink">Join</button>

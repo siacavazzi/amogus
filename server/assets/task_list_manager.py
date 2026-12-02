@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import random
 import string
@@ -85,9 +86,16 @@ class TaskListManager:
             if not os.path.exists(list_path):
                 return code
 
+    @staticmethod
+    def clean_code(code):
+        """A typed list code as stored: upper case, letters and digits only (no spaces or dashes)."""
+        if not isinstance(code, str):
+            return ''
+        return re.sub(r'[^A-Z0-9]', '', code.upper())
+
     def _get_list_path(self, code):
         """Get the file path for a task list."""
-        return os.path.join(self.storage_dir, f"{code}.json")
+        return os.path.join(self.storage_dir, f"{self.clean_code(code)}.json")
 
     def _get_default_task_list_path(self, lang="en"):
         """Get the absolute path to the shared starter task template (tasks.json, or tasks.fr.json...)."""
