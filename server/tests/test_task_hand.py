@@ -242,15 +242,30 @@ class TaskHandTests(SocketGameTestCase):
         intruder = self.intruders(game)[0]
         card = self.inject_card(game, intruder, 'Rally', requires_input=True)
         play = {'card_id': card.id, 'extra_data': {'location': 'Yard'}}
-        with patch.object(game, 'round_seconds', return_value=20):
+        with patch.object(game, 'play_seconds', return_value=20):
             self.emit_as(clients, ids, intruder, 'play_card', play)
         self.assertIn(card, intruder.cards)
-        with patch.object(game, 'round_seconds', return_value=90):
+        with patch.object(game, 'play_seconds', return_value=90):
             self.emit_as(clients, ids, intruder, 'play_card', play)
         self.assertNotIn(card, intruder.cards)
         for player in self.crew(game):
             self.assertEqual('Yard', player.priority['location'])
             self.assertFalse(player.priority.get('is_fake'))
+
+    def test_rally_times_the_first_minute_even_when_the_round_is_not_counted_in_stats(self):
+        # Test-mode and 2-player rounds have no stats clock (round_seconds is None). Rally used to
+        # read that clock as 0 seconds and refused forever.
+        clients, room, ids, game = self.start()
+        game.round_started_monotonic = None
+        self.assertIsNone(game.round_seconds())
+        intruder = self.intruders(game)[0]
+        card = self.inject_card(game, intruder, 'Rally', requires_input=True)
+        play = {'card_id': card.id, 'extra_data': {'location': 'Yard'}}
+        self.emit_as(clients, ids, intruder, 'play_card', play)
+        self.assertIn(card, intruder.cards)
+        game.play_started_monotonic -= 90
+        self.emit_as(clients, ids, intruder, 'play_card', play)
+        self.assertNotIn(card, intruder.cards)
 
     def test_rally_waits_behind_a_priority_task_the_crewmate_already_has(self):
         clients, room, ids, game = self.start()
@@ -260,7 +275,7 @@ class TaskHandTests(SocketGameTestCase):
         task_hand.give_priority(game, late, {'task': 'Slow job', 'location': 'Hall'})
         own = busy.priority['assignment_id']
         card = self.inject_card(game, intruder, 'Rally', requires_input=True)
-        with patch.object(game, 'round_seconds', return_value=90):
+        with patch.object(game, 'play_seconds', return_value=90):
             self.emit_as(clients, ids, intruder, 'play_card', {'card_id': card.id, 'extra_data': {'location': 'Yard'}})
         self.assertEqual('Yard', free.priority['location'])
         # Nothing on the busy phones changes when the card is played.
