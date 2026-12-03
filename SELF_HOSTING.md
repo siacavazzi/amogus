@@ -105,7 +105,7 @@ All game settings are stored in `server/config.py`. Edit this file to customize 
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `LOCATIONS` | `['Basement', '1st Floor', '2nd Floor', '3rd Floor']` | Physical locations in your venue where tasks will be assigned. Customize these to match real places players can go. "Other" is automatically added. |
+| `LOCATIONS` | `['Kitchen', 'Main Room', 'Entrance']` | Physical locations in your venue where tasks will be assigned. Customize these to match real places players can go. "Other" is automatically added. |
 
 ### Meeting & Voting Settings
 
