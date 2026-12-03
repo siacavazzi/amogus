@@ -62,11 +62,12 @@ class LobbyNamesAndTasksTests(SocketGameTestCase):
         self.assertEqual(len({task["task"] for task in tasks}), len(tasks))
 
     def test_the_example_list_spreads_doable_tasks_across_its_four_rooms(self):
+        # Rooms nearly every home, classroom, or hall has, so a host can play it as is.
         tasks = json.loads((Path(server_app.__file__).parent / "tasks.json").read_text())
         rooms = {}
         for task in tasks:
             rooms.setdefault(task["location"], []).append(task["task"])
-        self.assertEqual(list(rooms), ["Kitchen", "Living Room", "Bedroom", "Other"])
+        self.assertEqual(list(rooms), ["Kitchen", "Main Room", "Entrance", "Other"])
         self.assertTrue(all(len(room_tasks) >= 20 for room_tasks in rooms.values()))
         # Hosts' own lists are mostly actions; keep "find something X" scavenger items a minority.
         finds = [task["task"] for task in tasks if task["task"].startswith("Find something")]
