@@ -9,6 +9,10 @@ const FAQS = [
         a: 'Your selfie is optional, and you can pick an avatar instead. Only phones and screens connected to your room can see it, and only while you are in the room. It is deleted when you leave the room or when the room closes, and it is never kept longer than 12 hours. If your phone drops off for a moment, your photo waits for you to come back. Photos are never saved to your stats or game records, and the server clears out any leftover photos every few minutes and every time it restarts.',
     },
     {
+        q: 'Does Sus Party know who I am?',
+        a: 'No. There are no accounts, and we never ask for an email or phone number. So we can count how many players come back, your browser keeps a random code made up the first time you open a game. It is not linked to your name, photo, or anything else about you. We never use it for ads or share it. Clearing your browser\u2019s site data gives you a new one.',
+    },
+    {
         q: 'Is Sus Party free?',
         a: 'Yes. Sus Party is free, with no ads or app-store purchase, and nobody needs an account to play. Open it in your browser, prepare a task pack, and invite friends with your room code.',
         href: '/among-us-irl-task-generator', linkLabel: 'Prepare your first task pack',
