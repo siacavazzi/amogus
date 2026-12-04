@@ -345,6 +345,10 @@ class GameManager:
                 self._cleanup_inactive_games()
                 if self.selfie_store:
                     self.selfie_store.sweep(self.photos_in_use())
+                # Once a day after 08:00 UTC: history clean-up and the backup folder.
+                history = getattr(self.stats_tracker, 'history', None)
+                if history is not None:
+                    history.daily()
         
         thread = Thread(target=cleanup_loop, daemon=True)
         thread.start()

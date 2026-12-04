@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.susparty.backup</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>-lc</string><string>"$HOME/SusPartyBackups/pull.sh"</string></array>
+  <!-- 5:00 AM local time; the server writes its backup folder around 08:00 UTC (3-4 AM US Eastern).
+       launchd runs a missed time when the computer wakes. -->
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardErrorPath</key><string>/tmp/susparty-backup.err</string>
+</dict>
+</plist>

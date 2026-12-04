@@ -4,8 +4,38 @@
 
 The server stores counters and the latest 1,000 round summaries in `server/stats.json`.
 The server appends structured events to `server/logs/gameplay-events.jsonl`.
-The log rotates at 10 MiB and retains nine backups.
-The deployment workflow excludes both paths.
+The log rotates at 10 MiB and retains nine plain backups.
+When the ninth backup would be deleted, it is compressed into `server/logs/archive/` instead
+(named by its first event's UTC time, about 10× smaller) and kept for about 13 months.
+The deployment workflow excludes these paths.
+
+### All-time history
+
+`server/data/history.db` (SQLite) is the long-term record. Nothing in it is ever trimmed.
+
+| Table | One row per | Holds |
+| --- | --- | --- |
+| `rounds` | round that ended or was interrupted | the `round_ended` summary, plus the host phone's language, UTC offset, OS and a guessed country |
+| `rooms` | room that closed | `room_closed` fields, the room's traffic source, host language and country |
+| `daily_counts` | UTC day, metric, value | every event by name, rejection reasons, joining phones' language, game language, country, entry method and OS, new rooms by source and landing page |
+
+It never holds room codes, player names or ids, task, taunt or fake-task text, IPs, or task-list codes.
+Country is read from the host phone's language tag (`en-US` → US, `nb` → NO), nothing finer.
+The one-way group hash is cleared 90 days after a round, when `groups.json` forgets the group;
+`group_return` and `group_rooms_before` stay.
+
+The server fills it from the same events it writes to the event log. The first start with
+no history file fills it from every event log file (archives included) and from the older
+`stats.json` rounds, so it starts on 2026-10-04.
+
+Example: `sqlite3 server/data/history.db "select day, count(*), avg(player_count) from rounds group by day"`.
+
+### Nightly backup folder
+
+Once a day, within five minutes after 08:00 UTC (a quiet hour), the server writes `server/data/backup/`:
+a consistent copy of `history.db`, `accounts.db`, `player_stats.db`, `stats.json`,
+`groups.json`, `game_links.json`, `task_lists/` and the compressed event logs. A computer
+at home copies that folder each night (see `deploy/home-backup/`).
 
 Each event has schema version 2, a UTC Unix timestamp, and a unique event ID.
 The room session ID distinguishes rooms that reuse the same four-letter code.
