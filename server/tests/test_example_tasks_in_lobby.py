@@ -46,7 +46,7 @@ class ExampleTasksInLobbyTests(SocketGameTestCase):
         clients, room, ids, game = self.setup_lobby(5)
         clients[0].emit('add_example_tasks', {'room_code': room, 'player_id': ids[0], 'lang': 'fr'})
         self.assertIn('Cuisine', game.locations)
-        self.assertEqual("Ouvre le frigo et trouve le truc le plus vieux à l'intérieur", game.collaborative_tasks[0]['task'])
+        self.assertEqual("Remplis un verre d'eau, bois-le et rince le verre", game.collaborative_tasks[0]['task'])
         self.assertEqual('Other', game.locations[-1])
 
     def test_norwegian_and_swedish_phones_get_their_example_lists(self):
