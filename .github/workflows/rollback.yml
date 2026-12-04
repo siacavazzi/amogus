@@ -1,0 +1,146 @@
+name: Roll back prod
+# Run from the Actions tab to put prod back on the build it ran before the last promote, for
+# example when players don't like a release. Every promote keeps the prod build it replaced in
+# /opt/amogus-previous; this swaps that build back in and keeps the one it replaces there, so
+# running it again undoes the rollback.
+# 1. Says which build prod runs now and which one it will go back to.
+# 2. Waits for rounds real people are playing on prod to finish (a restart drops them).
+# 3. Swaps the two builds and their Nginx config, restarts prod.
+# 4. Checks prod answers with the build it went back to and plays one game on it.
+# Player data (selfies, task lists, stats, accounts, logs) is never copied, so nothing is lost.
+# Beta is not touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Restart prod even if people are in the middle of a round'
+        type: boolean
+        default: false
+
+concurrency:
+  group: droplet
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Swap prod back to the previous build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DROPLET_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.DROPLET_IP }} >> ~/.ssh/known_hosts
+
+      - name: Show what prod runs now and what it goes back to
+        id: builds
+        run: |
+          echo "Prod now: $(curl -s https://susparty.com/api/version)"
+          previous="$(ssh root@${{ secrets.DROPLET_IP }} 'cat /opt/amogus-previous/server/version.json 2>/dev/null' || true)"
+          if [ -z "$previous" ] || ! ssh root@${{ secrets.DROPLET_IP }} 'test -f /opt/amogus-previous/client/build/index.html'; then
+            echo "::error::There is no previous build to go back to (prod hasn't been promoted since backups started)."
+            exit 1
+          fi
+          echo "Going back to: $previous"
+          echo "commit=$(echo "$previous" | jq -r '.commit // empty')" >> "$GITHUB_OUTPUT"
+          echo "version=$(echo "$previous" | jq -r '.version // empty')" >> "$GITHUB_OUTPUT"
+
+      # Games live in the server's memory, so a restart ends every round in progress. Wait up
+      # to 20 minutes for real rounds to finish, unless forced (same rule as the promote).
+      - name: Wait for rounds in progress on prod to finish
+        if: ${{ !inputs.force }}
+        run: |
+          for minute in $(seq 0 20); do
+            health="$(curl -sf https://susparty.com/health || echo '{}')"
+            rounds="$(echo "$health" | jq -r '.rounds_running // 0')"
+            rooms="$(echo "$health" | jq -r '.rooms_in_use // 0')"
+            echo "$(date -u +%H:%M) prod: $rounds rounds running, $rooms rooms with people in them"
+            echo "$health" | jq -r '.live_rounds // [] | .[] | "  - \(.state), \(.players_connected) phones connected, \(.minutes_in // "?") min in"'
+            if [ "$rounds" = "0" ]; then
+              if [ "$rooms" != "0" ]; then echo "::warning::$rooms rooms with people in them (lobbies or win screens) will need to reconnect after the restart"; fi
+              exit 0
+            fi
+            [ "$minute" = 20 ] || sleep 60
+          done
+          echo "::error::People are still mid-round on prod after 20 minutes. Run again later, or tick 'force'."
+          exit 1
+
+      - name: Swap the builds, apply Nginx, restart
+        run: |
+          ssh root@${{ secrets.DROPLET_IP }} 'bash -s' << 'EOF'
+            set -e
+            excludes=(
+              --exclude '__pycache__' --exclude '*.pyc' --exclude 'stats.json*'
+              --exclude 'selfies/*' --exclude 'task_lists/*' --exclude 'data/*'
+              --exclude 'logs/*' --exclude 'cert.pem' --exclude 'key.pem'
+            )
+            # Park the current prod build, so a second run can bring it back
+            swap=/opt/amogus-swap
+            rm -rf "$swap"
+            mkdir -p "$swap/server" "$swap/client/build"
+            rsync -a --checksum --delete "${excludes[@]}" /opt/amogus/server/ "$swap/server/"
+            rsync -a --checksum --delete /opt/amogus/client/build/ "$swap/client/build/"
+            cp -p /etc/nginx/sites-available/amogus "$swap/nginx-amogus.conf"
+
+            # Previous build into prod
+            rsync -a --checksum --delete "${excludes[@]}" /opt/amogus-previous/server/ /opt/amogus/server/
+            rsync -a --checksum --delete /opt/amogus-previous/client/build/ /opt/amogus/client/build/
+            config=/etc/nginx/sites-available/amogus
+            if [ -f /opt/amogus-previous/nginx-amogus.conf ]; then
+              cp -p /opt/amogus-previous/nginx-amogus.conf "$config"
+              if ! nginx -t; then
+                cp -p "$swap/nginx-amogus.conf" "$config"
+                echo "The previous Nginx config failed nginx -t, so the current one stays" >&2
+              fi
+              systemctl reload nginx
+            fi
+
+            # The build that was just replaced becomes the one to go back to
+            rsync -a --checksum --delete "${excludes[@]}" "$swap/server/" /opt/amogus-previous/server/
+            rsync -a --checksum --delete "$swap/client/build/" /opt/amogus-previous/client/build/
+            cp -p "$swap/nginx-amogus.conf" /opt/amogus-previous/nginx-amogus.conf
+            rm -rf "$swap"
+
+            systemctl restart amogus
+            sleep 3
+            systemctl status amogus --no-pager || true
+          EOF
+
+      - name: Health check
+        env:
+          WANT: ${{ steps.builds.outputs.commit }}
+        run: |
+          sleep 5
+          curl --fail --retry 5 --retry-delay 2 https://susparty.com/health
+          echo
+          version="$(curl -s https://susparty.com/api/version)"
+          echo "Prod version now: $version"
+          [ -z "$WANT" ] || [ "$(echo "$version" | jq -r .commit)" = "$WANT" ] || { echo "Prod isn't running $WANT" >&2; exit 1; }
+          echo "### Prod rolled back to ${{ steps.builds.outputs.version }} ($WANT)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run this workflow again to go forward to the build it replaced." >> "$GITHUB_STEP_SUMMARY"
+
+      # One full game on prod, the way the promote checks it, with the test script from the build
+      # prod went back to. Test rooms stay out of usage stats.
+      - name: Check out the tests that match that build
+        env:
+          WANT: ${{ steps.builds.outputs.commit }}
+        run: |
+          if [ -n "$WANT" ] && git rev-parse --verify -q "$WANT^{commit}" > /dev/null; then git checkout -q "$WANT"; fi
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: client/package-lock.json
+      - name: Install dependencies
+        working-directory: ./client
+        run: npm ci --legacy-peer-deps
+      - name: Play a full game on prod (sockets)
+        working-directory: ./client
+        run: node scripts/e2e-live.js https://susparty.com --browser
