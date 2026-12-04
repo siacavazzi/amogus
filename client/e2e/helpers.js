@@ -52,6 +52,21 @@ async function openPage(browser, name, { feedbackPrompt = false, whatsNew = fals
         const { hostname } = new URL(process.env.E2E_BASE_URL);
         await context.addCookies([{ name: 'sus_channel', value: 'beta', domain: hostname, path: '/' }]);
     }
+    // Safari's endlessly looping decorations (the shine on the crew's bar, the glowing intruder count,
+    // the reactor's moving stripes) play once and stop. Playwright's WebKit on the CI machines has no
+    // graphics card, so every page repaints each loop on the CPU: eleven phones and a big screen kept
+    // a 4-core machine at a load of about 30, games took three times as long, and pages stalled long
+    // enough for clicks to hang and sockets to drop. Animations that play once still play in full.
+    if (isWebKit(context)) {
+        await context.addInitScript(() => {
+            const stopLoops = () => {
+                const style = document.createElement('style');
+                style.textContent = '*, *::before, *::after { animation-iteration-count: 1 !important; }';
+                document.documentElement.appendChild(style);
+            };
+            if (document.documentElement) stopLoops(); else document.addEventListener('DOMContentLoaded', stopLoops);
+        });
+    }
     const page = await context.newPage();
     await routeSocket(page);
     page.person = name;
@@ -263,7 +278,18 @@ async function expectTappable(locator, message) {
     expect(verdict.covered, `${message || 'element'} is covered`).toEqual([]);
 }
 
-const isWebKit = page => page.context().browser().browserType().name() === 'webkit';
+// Takes a page or a browser context.
+const isWebKit = target => (target.context ? target.context() : target).browser().browserType().name() === 'webkit';
+
+// The big screen's SABOTAGE CORE. Often the screen's first tap since it loaded, and in Playwright's
+// WebKit that tap can go through but never be acknowledged, so click() hangs (see tapGotIt). There
+// it is sent from the page.
+async function tapSabotage(reactor) {
+    const button = reactor.getByRole('button', { name: /SABOTAGE CORE/ });
+    if (!isWebKit(reactor)) return button.click();
+    await expect(button).toBeEnabled();
+    await button.evaluate(element => element.click());
+}
 
 // Close the role pop-up. In Playwright's WebKit, a phone whose first tap since loading the page is
 // this one (a latecomer who reloaded) never gets the tap acknowledged: the pop-up closes and the
@@ -500,6 +526,6 @@ function expectNoPageErrors(pages) {
 }
 
 module.exports = {
-    tapCreateNewGame, lock, goOffline, goOnline, tapAndConfirm, expectTappable, PHONE, addExampleList, savedListCode, openPage, closeAll, skipTutorialPrompt, openPhones, openPhone, openReactor, createRoom, createRoomOnPhone, gatherRoom, readyUp, slideUntilGone, connectReactor, joinRoom, enterName, nextToAvatars, revealRoles, revealAllRoles, swipe, hold, callMeeting, vote,
+    tapCreateNewGame, tapSabotage, lock, goOffline, goOnline, tapAndConfirm, expectTappable, PHONE, addExampleList, savedListCode, openPage, closeAll, skipTutorialPrompt, openPhones, openPhone, openReactor, createRoom, createRoomOnPhone, gatherRoom, readyUp, slideUntilGone, connectReactor, joinRoom, enterName, nextToAvatars, revealRoles, revealAllRoles, swipe, hold, callMeeting, vote,
     continueAfterResults, voteOutIntruder, playAgain, roundButton, addTasks, openVent, playCard, dismissMessage, expectLobby, expectNoPageErrors, sleep,
 };
