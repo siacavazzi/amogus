@@ -50,7 +50,7 @@ test('a meltdown nobody stops ends the game', async ({ browser }) => {
     await phones[0].getByText('Start Game').click();
     await h.revealRoles(phones);
 
-    await reactor.getByRole('button', { name: /SABOTAGE CORE/ }).click();
+    await h.tapSabotage(reactor);
     for (const phone of phones) await expect(phone.getByTestId('meltdown-code')).toHaveText(/^\d{4}$/);
     await expect(reactor.getByLabel(/seconds until meltdown/)).toBeVisible();
 

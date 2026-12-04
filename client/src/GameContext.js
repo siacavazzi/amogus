@@ -883,13 +883,13 @@ export default function GameContext({ children }) {
             }
         });
 
-        socketRef.current.on('disconnect', () => {
+        socketRef.current.on('disconnect', (reason) => {
             dropTracker.noteDisconnect();
             setSelfieAccess(null);
             // Only mark as disconnected, don't clear state
             // Socket.io will auto-reconnect and we'll rejoin with our player_id
             setConnected(false);
-            console.log('Socket disconnected, will attempt to reconnect...');
+            console.log(`Socket disconnected (${reason}), will attempt to reconnect...`);
         });
 
         socketRef.current.on('message', (data) => {
