@@ -673,7 +673,7 @@ const CrewmemberPage = ({
                 ))}
               </div>
             )}
-            <p className="sg-lede" style={{ marginTop: 18, opacity: 0.85 }}>{t('Call a meeting and vote them out.')}</p>
+            <p className="sg-lede" style={{ marginTop: 18, opacity: 0.85 }}>{t('Vote out one of them and the crew wins.')}</p>
           </div>
         ) : sus ? renderIntruderHand() : renderCrewHand()}
       </div>

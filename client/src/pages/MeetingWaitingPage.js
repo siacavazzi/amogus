@@ -90,6 +90,11 @@ const MeetingWaitingPage = ({ tutorialMode = false, tutorialHighlightTarget = nu
         <p className="sg-lede sg-a sg-rise" style={{ animationDelay: '1000ms' }}>
           {tasksDone ? t('Every task is done. The intruders are revealed.') : t('{name} called it', { name: meetingState?.player_who_started_it })}
         </p>
+        {tasksDone && (
+          <p className="sg-lede sg-a sg-rise" style={{ animationDelay: '1040ms', fontWeight: 700 }}>
+            {t('Vote out one of them and the crew wins.')}
+          </p>
+        )}
         <p className="sg-small sg-a sg-rise" style={{ animationDelay: '1090ms' }}>
           {t('Go to the meeting spot, then slide ready')}
         </p>
