@@ -111,6 +111,17 @@ class DashboardReportTests(unittest.TestCase):
         self.assertEqual(2, week['totals']['rooms_from_group_links'])
         self.assertEqual({'old_link': 1, 'saved_link': 1}, {row['key']: row['count'] for row in week['group_links']})
 
+    def test_brought_lists_and_lobby_writing_are_counted_per_room(self):
+        day = NOW - 86400
+        rooms = [('saved', 0, 4), ('code', 0, 6), ('example', 0, 5), (None, 1, 3), (None, 4, 8), (None, None, 3)]
+        for n, (via, writers, players) in enumerate(rooms):
+            self.log.room(f'room-{n}', day + n)
+            fields = {'task_list_via': via, **({} if writers is None else {'task_writers': writers})}
+            self.log.round(f'room-{n}', f'r{n}', day + n + 60, players, group=fields)
+        self.log.round('room-0', 'again', day + 2000, 7, group={'task_list_via': 'saved', 'task_writers': 0})
+        self.assertEqual({'rooms': 6, 'players': 32, 'brought_rooms': 2, 'brought_players': 13,
+                          'wrote_alone': 1, 'wrote_together': 1}, self.report()['windows']['7']['list_use'])
+
     def test_rooms_sharing_devices_join_one_session_and_returning_devices_count(self):
         day = NOW - 86400
         self.log.round('earlier', 'r0', NOW - 9 * 86400, 3, anon=['d1', 'x'])

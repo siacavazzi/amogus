@@ -26,6 +26,7 @@ function window(rounds) {
     browsers: [{ key: 'safari', count: 20 }, { key: 'facebook_app', count: 11 }],
     in_app: { phones: 11, of: 31 },
     languages: [{ key: 'no', count: 20 }], translated: [], task_sources: [{ key: 'generator', count: 3 }],
+    list_use: { rooms: 9, players: 60, brought_rooms: 2, brought_players: 13, wrote_alone: 3, wrote_together: 1 },
     entry_methods: [{ key: 'typed', count: 25 }], join_rejections: [{ key: 'room_not_found', count: 4 }],
     client_errors: [{ key: 'TypeError on VotingPage', count: 2 }], socket_errors: [], error_totals: { client: 2, socket: 0 },
     feedback: [{ key: 'fun', count: 1 }, { key: 'okay', count: 0 }, { key: 'needs_work', count: 0 }, { key: 'comment_only', count: 0 }],
@@ -71,7 +72,8 @@ describe('AdminDashboard', () => {
     expect(screen.getByRole('region', { name: 'Totals for the period' })).toHaveTextContent(/Rounds played8▲/);
     expect(screen.getByText(/\+4 vs previous 7 days/)).toBeInTheDocument();
     expect(screen.getByText('35% of phones played inside an app\'s browser.')).toBeInTheDocument();
-    expect(screen.getByText(/needs a lasting device ID, which is on hold/)).toBeInTheDocument();
+    expect(screen.getByText(/once phones start sending their anonymous device ID/)).toBeInTheDocument();
+    expect(screen.getByText(/2 of 9 rooms \(13 of 60 players\) used a list from before.*1 of 4 rooms had two or more people writing/)).toBeInTheDocument();
     expect(screen.getByText('YTXE')).toBeInTheDocument();
     expect(screen.getByText('Loved it')).toBeInTheDocument();
 

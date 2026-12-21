@@ -2464,7 +2464,7 @@ def handle_save_game_link(data):
                                          if code else {})}
 
 
-TASK_LIST_VIA = ('preset', 'example', 'saved', 'code', 'generator')
+TASK_LIST_VIA = ('preset', 'example', 'saved', 'saved_game', 'code', 'generator')
 
 
 @socketio.on('apply_task_list_to_game')
@@ -2505,6 +2505,7 @@ def handle_apply_task_list_to_game(data):
     # How the host picked it, for the round stats (see docs/gameplay-metrics.md).
     picked_via = data.get('picked_via')
     game.task_list_via = picked_via if picked_via in TASK_LIST_VIA else 'saved'
+    game.clear_task_writing()
     
     # Also populate collaborative tasks so they show in the task editor
     game.collaborative_tasks = [dict(task, task_id=str(uuid4())) for task in task_list['tasks']]
@@ -2635,6 +2636,8 @@ def handle_add_example_tasks(data):
     game.collaborative_tasks = game.collaborative_tasks + [dict(task, task_id=str(uuid4())) for task in tasks]
     game.task_handler.tasks = [task.copy() for task in game.collaborative_tasks]
     game.task_list_applied = True
+    # Without this the round reads as a saved list the host brought along.
+    game.task_list_via = game.task_list_via or 'example'
     if not had:
         game.collaborative_task_list_code = None
         game.collaborative_task_list_name = task_list_manager.get_default_task_list_template(data.get('lang'))['name']
@@ -2714,6 +2717,9 @@ def handle_add_collaborative_task(data):
     
     # Add to collaborative tasks
     game.collaborative_tasks.append(task)
+    writer = game.getPlayerBySid(sid)
+    # The host counts as one writer whether or not their player exists yet.
+    game.note_task_written('host' if is_host else writer.player_id if writer else sid, is_host)
     
     # Broadcast to all players in the room
     min_tasks = get_min_tasks_needed(game)
@@ -2903,6 +2909,10 @@ def handle_save_collaborative_tasks(data):
             'updated': False,
             'is_owner': True
         }, room=room_code)
+        # Only a tap on Save or Save As New gets here; the auto-save updates an existing list above.
+        game.task_list_saved = True
+        record_usage('task_list_saved', game, how='lobby_copy' if force_new else 'lobby',
+                     task_count=len(game.collaborative_tasks))
         logger.info(f"Created collaborative task list {code} in room {room_code}")
     else:
         emit('error', {'message': 'Failed to save task list'})

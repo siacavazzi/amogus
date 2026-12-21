@@ -12,6 +12,9 @@ from threading import Lock
 from uuid import uuid4
 
 
+ANON_DEVICE_FIELDS = ('anon_device_ids', 'host_anon_device_id', 'players_without_anon_device_id')
+
+
 class StatsTracker:
     def __init__(self, storage_path):
         self.storage_path = storage_path
@@ -240,6 +243,7 @@ class StatsTracker:
                 'task_source': game.task_source() if hasattr(game, 'task_source') else None,
                 'task_list_via': getattr(game, 'task_list_via', None) if getattr(game, 'task_list_applied', False) else None,
                 'setup_origin': getattr(game, 'setup_origin', None),
+                **(game.task_writing() if hasattr(game, 'task_writing') else {}),
                 **self._group_fields(game),
                 'acquisition': self.normalize_acquisition(getattr(game, 'acquisition', None)),
                 'first_task_seconds': None, 'last_gameplay_at': game.round_started_at,
@@ -323,7 +327,9 @@ class StatsTracker:
             self.data['total_games_completed'] += 1
             if getattr(game, '_stats_start_recorded', False):
                 self._acquisition_bucket(getattr(game, 'acquisition', None))['rounds_completed'] += 1
-            self.data['completed_games'].append(record)
+            # This older record holds taunt text, which can name people, so device IDs stay out of it.
+            self.data['completed_games'].append({key: value for key, value in record.items()
+                                                 if key not in ANON_DEVICE_FIELDS})
             # Trim so the file doesn't grow forever
             if len(self.data['completed_games']) > 1000:
                 self.data['completed_games'] = self.data['completed_games'][-1000:]
@@ -404,6 +410,7 @@ class StatsTracker:
                           setup_origin=getattr(game, 'setup_origin', None),
                           task_source=game.task_source() if hasattr(game, 'task_source') else None,
                           task_list_via=getattr(game, 'task_list_via', None) if getattr(game, 'task_list_applied', False) else None,
+                          **(game.task_writing() if hasattr(game, 'task_writing') else {}),
                           has_reactor=bool(getattr(game, 'reactor_sid', None) or getattr(game, 'has_reactor', False)))
 
     # ---- end-of-round feedback ----

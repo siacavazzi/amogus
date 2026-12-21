@@ -10,7 +10,7 @@ const FAQS = [
     },
     {
         q: 'Does Sus Party know who I am?',
-        a: 'No. There are no accounts, and we never ask for an email or phone number. So we can count how many players come back, your browser keeps a random code made up the first time you open a game. It is not linked to your name, photo, or anything else about you. We never use it for ads or share it. Clearing your browser\u2019s site data gives you a new one.',
+        a: 'Not unless you choose to sign in, and nobody needs to. So we can count how many players come back, your browser keeps a random code made up the first time you open a game. It is never stored with your name, photo, or account, and we never use it for ads or share it. Clearing your browser\u2019s site data gives you a new one.',
     },
     {
         q: 'Is Sus Party free?',

@@ -369,7 +369,7 @@ function Devices({ report, w }) {
   if (!report.devices_since) {
     return (
       <Card title="New and returning players">
-        <p className="adm-muted">Not measured. Telling a returning phone from a new one needs a lasting device ID, which is on hold. This panel fills in if one is ever logged.</p>
+        <p className="adm-muted">Not measured yet. This panel fills in once phones start sending their anonymous device ID.</p>
       </Card>
     );
   }
@@ -541,6 +541,7 @@ function Report({ report, feedback }) {
           <BarList rows={known(w.task_sources).map(s => ({ key: s.key, label: nameOf('task_source', s.key), value: s.count }))} empty="No rounds in this period." />
           <NotRecorded rows={w.task_sources} what="rooms" />
           <p className="adm-note">Where each played room's first round got its tasks.</p>
+          <ListUse use={w.list_use} />
         </Card>
 
         <Card title="How phones joined">
@@ -600,6 +601,18 @@ function shortDateTime(epochSeconds) {
 
 function shortSource(key) {
   return key === 'direct' ? 'No referrer' : nameOf('source', key);
+}
+
+// Rooms that came with a list from before, and whether lobbies really write tasks together.
+function ListUse({ use }) {
+  if (!use || !use.rooms) return null;
+  const wrote = use.wrote_alone + use.wrote_together;
+  return (
+    <p className="adm-note">
+      {`${use.brought_rooms} of ${use.rooms} rooms (${use.brought_players} of ${use.players} players) used a list from before: their own, a code or a saved game link.`}
+      {wrote > 0 && ` Tasks typed in the lobby: ${use.wrote_together} of ${wrote} rooms had two or more people writing.`}
+    </p>
+  );
 }
 
 function RoomsTable({ rooms, devices }) {

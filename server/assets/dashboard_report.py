@@ -29,6 +29,9 @@ _EVENTS = (
 )
 _WANTED = re.compile(r'"event": ?"(' + '|'.join(_EVENTS) + r')"')
 
+# Ways of picking a task list that mean it existed before this room.
+BROUGHT_LIST_VIA = {'saved', 'saved_game', 'code'}
+
 # The in-app browser families server/assets/client_info.py names (Messenger, Reddit, X... since #47).
 IN_APP_BROWSERS = {'facebook_app', 'messenger_app', 'instagram', 'threads_app', 'snapchat_app', 'tiktok_app',
                    'reddit_app', 'twitter_app', 'linkedin_app', 'pinterest_app', 'wechat_app', 'google_app',
@@ -247,6 +250,7 @@ class EventLogIndex:
             rnd = {
                 'id': rid, 'room': room['id'], 'start': event.get('started_at') or ts,
                 'players': event.get('player_count_at_start') or 0,
+                'task_list_via': event.get('task_list_via'), 'task_writers': event.get('task_writers'),
                 'task_source': event.get('task_source'), 'setup_origin': event.get('setup_origin'),
                 'number': event.get('round_number'), 'end': None, 'outcome': 'in_progress',
                 'end_state': None, 'win': None, 'duration': None,
@@ -431,6 +435,19 @@ def _window(index, start, end, feedback):
     translated = Counter(j['translated'] for j in played_joins if j['translated'])
     task_sources = Counter((rounds_by_room[rs][0].get('task_source') or 'unknown') for rs in rounds_by_room)
 
+    # A list the host brought along: one of their own, a code, or a saved game link. Example lists and
+    # generator packs also log as applied lists, so they are left out.
+    first_by_room = [rs[0] for rs in rounds_by_room.values()]
+    brought = [rnd for rnd in first_by_room if rnd['task_list_via'] in BROUGHT_LIST_VIA]
+    # Rooms that typed tasks in the lobby: one person, or several. Older rounds have no count.
+    writers = [rnd['task_writers'] for rnd in first_by_room if type(rnd['task_writers']) is int and rnd['task_writers'] > 0]
+    list_use = {
+        'rooms': len(first_by_room), 'players': _players(rounds),
+        'brought_rooms': len(brought),
+        'brought_players': _players([rnd for first in brought for rnd in rounds_by_room[first['room']]]),
+        'wrote_alone': sum(1 for n in writers if n == 1), 'wrote_together': sum(1 for n in writers if n > 1),
+    }
+
     # Devices: only rounds whose phones reported one count; earlier rounds are unknown, not new.
     devices = set()
     for rnd in rounds:
@@ -507,6 +524,7 @@ def _window(index, start, end, feedback):
         'languages': _ranked(langs, 12),
         'translated': _ranked(translated),
         'task_sources': _ranked(task_sources),
+        'list_use': list_use,
         'entry_methods': _ranked(Counter(m for ts, m in index.entries if start <= ts < end)),
         'join_rejections': _ranked(Counter(r for ts, r in index.rejections if start <= ts < end)),
         'client_errors': [{'key': f'{kind} on {screen}' if screen else kind, 'count': count} for (kind, screen), count in

@@ -29,6 +29,12 @@ function PrivacyPage() {
                         can see what works and fix what doesn't, and its request logs, which include IP addresses, are
                         kept for two weeks. We use no ads and no third-party tracking scripts.
                     </p>
+                    <p>
+                        To count how many players come back, your browser also keeps a random code, and our game
+                        records note which codes played. It is never stored with a name, photo or account, and is
+                        not used for ads or shared. Clearing this site's data in your browser removes it, and a new
+                        one is made the next time you play.
+                    </p>
 
                     <h2>Accounts</h2>
                     <p>
@@ -61,8 +67,8 @@ function PrivacyPage() {
                         called, votes). It never holds the other players' names or photos, the room code, or anything
                         about your phone. If you win a round award (a medal), your stats keep the medal's name and
                         when you won it, never what it was for or who else was in the game. Only you can see your
-                        stats, on <a href="/account/stats">My stats</a>. Nothing is recorded for anyone who isn't
-                        signed in. The medals on the end screen are worked out in memory for that round and are not
+                        stats, on <a href="/account/stats">My stats</a>. No stats like these are kept for anyone who
+                        isn't signed in. The medals on the end screen are worked out in memory for that round and are not
                         kept for anyone who isn't signed in.
                     </p>
 

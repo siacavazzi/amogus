@@ -81,3 +81,15 @@ class RoundSummaryDeviceTests(EventLogTestCase):
             row = tracker.snapshot()['round_history'][-1]
             self.assertEqual(sorted([a, b, late]), row['anon_device_ids'])
             self.assertEqual(a, row['host_anon_device_id'])
+
+    def test_the_older_record_with_taunt_text_leaves_devices_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tracker = StatsTracker(str(Path(folder) / 'stats.json'))
+            game = SimpleNamespace(players=[SimpleNamespace(player_id=f'p{n}', anon_device_id=device(), active=True)
+                                            for n in range(3)],
+                                   acquisition={}, creator_player_id='p0', stats={'taunts_sent': ['hi Sam']})
+            tracker.record_game_started(game)
+            tracker.record_game_ended(game)
+            snapshot = tracker.snapshot()
+            self.assertEqual(3, len(snapshot['round_history'][-1]['anon_device_ids']))
+            self.assertFalse([key for key in snapshot['completed_games'][-1] if 'anon_device' in key])

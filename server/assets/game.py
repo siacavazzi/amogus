@@ -154,7 +154,9 @@ class Game:
         self.collaborative_tasks = []
         self.task_creation_mode = False
         self.task_list_applied = False  # Track if a task list was explicitly applied
-        self.task_list_via = None  # preset, example, saved, code or generator (see app.TASK_LIST_VIA)
+        self.task_list_via = None  # preset, example, saved, saved_game, code or generator (see app.TASK_LIST_VIA)
+        self.clear_task_writing()
+        self.task_list_saved = False  # Someone chose to save this room's tasks (not the auto-save)
         self.collaborative_task_list_code = None  # Code if collaborative tasks have been saved
         self.collaborative_task_list_name = None  # Name of the task list
         self.collaborative_mode = False  # If True, all players can add tasks; if False, only host
@@ -384,6 +386,25 @@ class Game:
         if self.collaborative_tasks:
             return 'group' if self.collaborative_mode else 'typed'
         return 'builtin'
+
+    def clear_task_writing(self):
+        """Forget who typed tasks: a picked list replaces whatever the room had written."""
+        self.tasks_written = {'host': 0, 'others': 0}
+        self.task_writer_keys = set()  # Room-only keys, used for the count and never logged
+
+    def note_task_written(self, writer_key, is_host):
+        self.tasks_written['host' if is_host else 'others'] += 1
+        self.task_writer_keys.add(writer_key)
+
+    def task_writing(self):
+        """Did the room write its tasks together, or one person alone? Counts only."""
+        return {
+            'collaborative_mode': bool(self.collaborative_mode),
+            'tasks_written_by_host': self.tasks_written['host'],
+            'tasks_written_by_others': self.tasks_written['others'],
+            'task_writers': len(self.task_writer_keys),
+            'task_list_saved': self.task_list_saved,
+        }
 
     def begin_round(self):
         """Invalidate snapshots and command results from the previous round."""
