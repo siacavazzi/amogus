@@ -149,7 +149,7 @@ function GameConfigPage() {
     const [copied, setCopied] = useState(false);
 
     const [config, setConfig] = useState({
-        locations: ['Basement', '1st Floor', '2nd Floor', '3rd Floor'],
+        locations: ['Kitchen', 'Main Room', 'Entrance'],
         vote_time: 180,
         vote_threshold: 0.66,
         meeting_quorum: true,

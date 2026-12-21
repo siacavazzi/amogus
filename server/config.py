@@ -8,11 +8,12 @@ Customize these settings to adjust gameplay for your venue and group size.
 
 # Task locations - customize these to match real places in your venue
 # 'Other' will automatically be added as an option
+# The Example List's rooms: nearly every home, classroom, or hall has them. The old floor
+# names stayed in 29% of hosts' own lists (Dec 2026), though most places have no 3rd floor.
 LOCATIONS = [
-    'Basement',
-    '1st Floor',
-    '2nd Floor',
-    '3rd Floor',
+    'Kitchen',
+    'Main Room',
+    'Entrance',
 ]
 
 ##### MEETING & VOTING SETTINGS #######
