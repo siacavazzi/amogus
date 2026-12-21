@@ -1218,7 +1218,11 @@ class Game:
             
         else:
             self.numIntruders -= 1
-            if self.numIntruders <= 0:
+            # Once every task is done the intruders are known, so voting out any one of them wins
+            # the round for the crew (Sam, 2026-12-20). Before this, a room with two intruders had
+            # to call a second meeting for the other one, and groups walked away instead.
+            voted_out_after_reveal = death_cause == 'voted_out_intruder' and self.intruders_revealed
+            if self.numIntruders <= 0 or voted_out_after_reveal:
                 self.end_state = 'victory'
                 self.stats['win_condition'] = 'intruders_voted_out' if death_cause == 'voted_out_intruder' else 'intruders_eliminated'
                 self.end_time = time.time()
