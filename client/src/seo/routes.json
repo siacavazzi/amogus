@@ -91,13 +91,6 @@
     "prerender": true
   },
   {
-    "path": "/make-cleaning-fun-for-kids",
-    "canonical": "https://susparty.com/make-cleaning-fun-for-kids",
-    "priority": "0.8",
-    "changefreq": "monthly",
-    "prerender": true
-  },
-  {
     "path": "/traitors-at-home",
     "canonical": "https://susparty.com/traitors-at-home",
     "priority": "0.8",
@@ -182,6 +175,20 @@
     "prerender": true
   },
   {
+    "path": "/sus-games",
+    "canonical": "https://susparty.com/sus-games",
+    "priority": "0.8",
+    "changefreq": "monthly",
+    "prerender": true
+  },
+  {
+    "path": "/mafia-game-app",
+    "canonical": "https://susparty.com/mafia-game-app",
+    "priority": "0.8",
+    "changefreq": "monthly",
+    "prerender": true
+  },
+  {
     "path": "/how-to-play",
     "canonical": "https://susparty.com/how-to-play",
     "priority": "0.8",
@@ -199,6 +206,13 @@
     "path": "/about",
     "canonical": "https://susparty.com/about",
     "priority": "0.5",
+    "changefreq": "yearly",
+    "prerender": true
+  },
+  {
+    "path": "/privacy",
+    "canonical": "https://susparty.com/privacy",
+    "priority": "0.3",
     "changefreq": "yearly",
     "prerender": true
   },
@@ -238,6 +252,20 @@
     "prerender": true
   },
   {
+    "path": "/no",
+    "canonical": "https://susparty.com/no",
+    "priority": "0.8",
+    "changefreq": "monthly",
+    "prerender": true
+  },
+  {
+    "path": "/sv",
+    "canonical": "https://susparty.com/sv",
+    "priority": "0.8",
+    "changefreq": "monthly",
+    "prerender": true
+  },
+  {
     "path": "/fr/among-us-irl",
     "canonical": "https://susparty.com/fr/among-us-irl",
     "priority": "0.75",
@@ -268,6 +296,20 @@
   {
     "path": "/pt/among-us-irl",
     "canonical": "https://susparty.com/pt/among-us-irl",
+    "priority": "0.75",
+    "changefreq": "monthly",
+    "prerender": true
+  },
+  {
+    "path": "/no/among-us-irl",
+    "canonical": "https://susparty.com/no/among-us-irl",
+    "priority": "0.75",
+    "changefreq": "monthly",
+    "prerender": true
+  },
+  {
+    "path": "/sv/among-us-irl",
+    "canonical": "https://susparty.com/sv/among-us-irl",
     "priority": "0.75",
     "changefreq": "monthly",
     "prerender": true

@@ -1,18 +1,20 @@
 // Copy for the translated homepage and Among Us IRL page. Machine-drafted: a native speaker
 // should read each language before it is promoted. The name "Sus Party" is never translated.
 // Spanish is neutral (ustedes, teléfono). Romanian and Portuguese avoid "sus" in the copy.
+// Norwegian is Bokmål (code "no", which Norwegian phones also reach as nb or nn).
 
 const fr = {
     hreflang: 'fr',
     nav: { play: 'Jouer', irl: 'Among Us en vrai' },
     footerNote: "Sus Party est un jeu de soirée indépendant. Il n'est ni affilié à Innersloth ni à Among Us, ni approuvé par eux.",
+    footerContact: 'Une question ou un problème ? Écrivez à ',
     common: {
         tour: {
             title: "Une manche en images",
             steps: [
                 ["Chacun reçoit un rôle secret.", "Écran de téléphone montrant un rôle secret."],
                 ["L'équipage fait de vraies tâches dans la maison.", "Écran avec une vraie tâche et la pièce où la faire."],
-                ["Les intrus font semblant et jouent des cartes de sabotage.", "Écran d'un intrus dans le conduit, avec une carte de sabotage."],
+                ["Les intrus font semblant et jouent des cartes de sabotage.", "Écran d'un intrus avec des cartes de sabotage dans sa main."],
                 ["Un corps ? Tout le monde se retrouve.", "Écran de réunion d'urgence montrant qui est arrivé."],
                 ["On discute, puis on vote.", "Écran de vote avec le visage de chaque joueur."],
             ],
@@ -38,9 +40,9 @@ const fr = {
         ],
         irlLink: 'Comment jouer à Among Us en vrai →',
         faqs: [
-            ['Faut-il télécharger une appli ?', "Non. Tout se joue dans le navigateur du téléphone. Il faut juste une connexion internet."],
+            ['Faut-il télécharger une appli ?', "Non. Sus Party est un site web, pas une appli : rien à télécharger sur l'App Store ou Google Play, et aucun lien avec une appli au nom proche. Tout se joue dans le navigateur du téléphone. Il faut juste une connexion internet. C'est voulu : sans téléchargement ni installation, la partie démarre en deux minutes."],
             ['Combien de joueurs faut-il ?', "De 3 à 20+. Pour une première partie, 5 à 8 joueurs avec un intrus, c'est parfait."],
-            ["C'est gratuit ?", 'Oui, sans publicité et sans compte.'],
+            ["C'est gratuit ?", 'Oui, et le jeu restera toujours gratuit. Sans publicité, et sans compte pour jouer.'],
         ],
     },
     irl: {
@@ -73,13 +75,14 @@ const es = {
     hreflang: 'es',
     nav: { play: 'Jugar', irl: 'Among Us en la vida real' },
     footerNote: 'Sus Party es un juego de fiesta independiente. No está afiliado, respaldado ni patrocinado por Innersloth ni por Among Us.',
+    footerContact: '¿Preguntas o algún problema? Escríbenos a ',
     common: {
         tour: {
             title: "Así se ve una ronda",
             steps: [
                 ["Cada jugador recibe un rol secreto.", "Pantalla del teléfono con un rol secreto."],
                 ["La tripulación hace tareas reales por la casa.", "Pantalla con una tarea real y el lugar donde se hace."],
-                ["Los intrusos fingen y juegan cartas de sabotaje.", "Pantalla de un intruso en el conducto, con una carta de sabotaje."],
+                ["Los intrusos fingen y juegan cartas de sabotaje.", "Pantalla de un intruso con cartas de sabotaje en la mano."],
                 ["¿Encontraron un cuerpo? Todos se reúnen.", "Pantalla de reunión de emergencia que muestra quién ya llegó."],
                 ["Lo discuten y luego votan.", "Pantalla de votación con la cara de cada jugador."],
             ],
@@ -105,9 +108,9 @@ const es = {
         ],
         irlLink: 'Cómo jugar Among Us en la vida real →',
         faqs: [
-            ['¿Hay que descargar una app?', 'No. Todo funciona en el navegador del teléfono. Solo se necesita internet.'],
+            ['¿Hay que descargar una app?', 'No. Sus Party es un sitio web, no una app: no hay nada que descargar de App Store ni de Google Play, y no tiene relación con ninguna app de nombre parecido. Todo funciona en el navegador del teléfono. Solo se necesita internet. Es a propósito: sin descargas ni instalación, la partida empieza en dos minutos.'],
             ['¿Cuántos jugadores se necesitan?', 'De 3 a 20+. Para la primera partida, de 5 a 8 jugadores con un intruso funciona muy bien.'],
-            ['¿Es gratis?', 'Sí, sin anuncios y sin cuenta.'],
+            ['¿Es gratis?', 'Sí, y el juego siempre será gratis. Sin anuncios y sin cuenta para jugar.'],
         ],
     },
     irl: {
@@ -140,13 +143,14 @@ const de = {
     hreflang: 'de',
     nav: { play: 'Spielen', irl: 'Among Us im echten Leben' },
     footerNote: 'Sus Party ist ein unabhängiges Partyspiel. Es steht in keiner Verbindung zu Innersloth oder Among Us und wird von ihnen weder unterstützt noch gesponsert.',
+    footerContact: 'Fragen oder ein Problem? Schreibt uns an ',
     common: {
         tour: {
             title: "So sieht eine Runde aus",
             steps: [
                 ["Alle bekommen eine geheime Rolle.", "Handybildschirm mit einer geheimen Rolle."],
                 ["Die Crew erledigt echte Aufgaben im ganzen Haus.", "Bildschirm mit einer echten Aufgabe und dem Raum, in dem sie stattfindet."],
-                ["Eindringlinge tun nur so und spielen Sabotagekarten.", "Bildschirm eines Eindringlings im Schacht mit einer Sabotagekarte."],
+                ["Eindringlinge tun nur so und spielen Sabotagekarten.", "Bildschirm eines Eindringlings mit Sabotagekarten auf der Hand."],
                 ["Eine Leiche gefunden? Alle treffen sich.", "Bildschirm eines Notfall-Meetings, der zeigt, wer schon da ist."],
                 ["Diskutieren, dann abstimmen.", "Abstimmungsbildschirm mit dem Gesicht aller Mitspielenden."],
             ],
@@ -172,9 +176,9 @@ const de = {
         ],
         irlLink: 'So spielt ihr Among Us im echten Leben →',
         faqs: [
-            ['Brauchen wir eine App?', 'Nein. Alles läuft im Handy-Browser. Ihr braucht nur Internet.'],
+            ['Brauchen wir eine App?', 'Nein. Sus Party ist eine Website, keine App: Im App Store oder bei Google Play gibt es nichts zu laden, und mit Apps mit ähnlichem Namen hat Sus Party nichts zu tun. Alles läuft im Handy-Browser. Ihr braucht nur Internet. Das ist Absicht: Ohne Download und ohne Einrichtung startet das Spiel in zwei Minuten.'],
             ['Wie viele Spieler braucht man?', '3 bis 20+. Für die erste Runde passen 5 bis 8 Spieler mit einem Eindringling gut.'],
-            ['Ist es kostenlos?', 'Ja, ohne Werbung und ohne Konto.'],
+            ['Ist es kostenlos?', 'Ja, und das Spiel bleibt immer kostenlos. Ohne Werbung und ohne Konto zum Spielen.'],
         ],
     },
     irl: {
@@ -207,13 +211,14 @@ const ro = {
     hreflang: 'ro',
     nav: { play: 'Joacă', irl: 'Among Us în viața reală' },
     footerNote: 'Sus Party este un joc de petrecere independent. Nu este afiliat, susținut sau sponsorizat de Innersloth sau Among Us.',
+    footerContact: 'Întrebări sau o problemă? Scrie-ne la ',
     common: {
         tour: {
             title: "Cum arată o rundă",
             steps: [
                 ["Fiecare primește un rol secret.", "Ecran de telefon cu un rol secret."],
                 ["Echipajul face sarcini reale prin casă.", "Ecran cu o sarcină reală și camera în care se face."],
-                ["Intrușii se prefac și joacă cărți de sabotaj.", "Ecranul unui intrus în ventilație, cu o carte de sabotaj."],
+                ["Intrușii se prefac și joacă cărți de sabotaj.", "Ecranul unui intrus cu cărți de sabotaj în mână."],
                 ["Ați găsit un corp? Toată lumea se adună.", "Ecran de ședință de urgență care arată cine a ajuns."],
                 ["Discutați, apoi votați.", "Ecran de vot cu fața fiecărui jucător."],
             ],
@@ -239,9 +244,9 @@ const ro = {
         ],
         irlLink: 'Cum se joacă Among Us în viața reală →',
         faqs: [
-            ['Trebuie să descărcăm o aplicație?', 'Nu. Totul merge în browserul telefonului. Aveți nevoie doar de internet.'],
+            ['Trebuie să descărcăm o aplicație?', 'Nu. Sus Party este un site, nu o aplicație: nu aveți nimic de descărcat din App Store sau Google Play și nu are legătură cu nicio aplicație cu nume asemănător. Totul merge în browserul telefonului. Aveți nevoie doar de internet. E intenționat: fără descărcare și fără instalare, jocul începe în două minute.'],
             ['Câți jucători sunt necesari?', 'Între 3 și 20+. Pentru primul joc, 5–8 jucători cu un intrus merg foarte bine.'],
-            ['Este gratuit?', 'Da, fără reclame și fără cont.'],
+            ['Este gratuit?', 'Da, și jocul va rămâne mereu gratuit. Fără reclame și fără cont pentru a juca.'],
         ],
     },
     irl: {
@@ -274,13 +279,14 @@ const pt = {
     hreflang: 'pt-BR',
     nav: { play: 'Jogar', irl: 'Among Us na vida real' },
     footerNote: 'Sus Party é um jogo de festa independente. Não é afiliado, endossado nem patrocinado pela Innersloth ou por Among Us.',
+    footerContact: 'Dúvidas ou algum problema? Escreva para ',
     common: {
         tour: {
             title: "Como é uma rodada",
             steps: [
                 ["Cada pessoa recebe um papel secreto.", "Tela do celular com um papel secreto."],
                 ["A tripulação faz tarefas reais pela casa.", "Tela com uma tarefa real e o cômodo onde ela acontece."],
-                ["Os intrusos disfarçam e jogam cartas de sabotagem.", "Tela de um intruso no duto, com uma carta de sabotagem."],
+                ["Os intrusos disfarçam e jogam cartas de sabotagem.", "Tela de um intruso com cartas de sabotagem na mão."],
                 ["Achou um corpo? Todo mundo se reúne.", "Tela de reunião de emergência mostrando quem já chegou."],
                 ["Conversem e depois votem.", "Tela de votação com o rosto de cada jogador."],
             ],
@@ -306,9 +312,9 @@ const pt = {
         ],
         irlLink: 'Como jogar Among Us na vida real →',
         faqs: [
-            ['Precisa baixar algum app?', 'Não. Tudo funciona no navegador do celular. Só precisa de internet.'],
+            ['Precisa baixar algum app?', 'Não. Sus Party é um site, não um app: não tem nada para baixar na App Store ou no Google Play, e não tem relação com nenhum app de nome parecido. Tudo funciona no navegador do celular. Só precisa de internet. É de propósito: sem download e sem instalação, a partida começa em dois minutos.'],
             ['Quantos jogadores precisa?', 'De 3 a 20+. Para o primeiro jogo, 5 a 8 jogadores com um intruso funciona muito bem.'],
-            ['É grátis?', 'Sim, sem anúncios e sem conta.'],
+            ['É grátis?', 'Sim, e o jogo vai ser sempre grátis. Sem anúncios e sem conta para jogar.'],
         ],
     },
     irl: {
@@ -337,4 +343,140 @@ const pt = {
     },
 };
 
-export const TRANSLATED_CONTENT = { fr, es, de, ro, pt };
+const no = {
+    hreflang: 'no',
+    nav: { play: 'Spill', irl: 'Among Us i virkeligheten' },
+    footerNote: 'Sus Party er et uavhengig selskapsspill. Det er ikke tilknyttet, godkjent eller sponset av Innersloth eller Among Us.',
+    footerContact: 'Spørsmål eller problemer? Skriv til ',
+    common: {
+        tour: {
+            title: 'Slik ser en runde ut',
+            steps: [
+                ['Alle får en hemmelig rolle.', 'Telefonskjerm med en hemmelig rolle.'],
+                ['Mannskapet gjør ekte oppgaver rundt i huset.', 'Skjerm med en ekte oppgave og rommet den skal gjøres i.'],
+                ['Inntrengerne later som og spiller sabotasjekort.', 'Skjerm med en inntrenger med sabotasjekort på hånden.'],
+                ['Funnet en eliminert spiller? Alle samles.', 'Skjerm for nødmøte som viser hvem som har kommet.'],
+                ['Diskuter, og stem.', 'Avstemningsskjerm med ansiktet til hver spiller.'],
+            ],
+        },
+        eyebrow: 'Sus Party · Gratis spill i nettleseren',
+        start: 'Start et spill',
+        generator: 'Lag en oppgaveliste',
+        note: 'Gratis · Ingen konto eller nedlasting · 3 til 20+ spillere',
+        faqTitle: 'Vanlige spørsmål',
+        readyTitle: 'Klare til å spille?',
+        readyText: 'Åpne Sus Party, lag et rom og del koden. Dere er i gang på to minutter.',
+    },
+    home: {
+        title: 'Sus Party: gratis selskapsspill på mobilen, som Among Us',
+        description: 'Et gratis selskapsspill inspirert av Among Us og Varulv. Alle spiller på mobilen og går rundt i huset. For 3 til 20+ spillere, uten app.',
+        h1: 'Selskapsspillet som Among Us, i virkeligheten',
+        lead: 'Sus Party ligner mye på Among Us i virkeligheten eller Varulv. Det er veldig enkelt å spille og perfekt for fester og samlinger. Alle får en hemmelig rolle på telefonen, gjør ekte oppgaver rundt i huset og prøver å avsløre inntrengerne.',
+        stepsTitle: 'Slik fungerer det',
+        steps: [
+            ['Lag spillet', 'En vert åpner susparty.com og lager et rom. De andre blir med med koden på fire bokstaver.'],
+            ['Få rollen din', 'De fleste er mannskap. En eller flere inntrengere gjemmer seg blant dem.'],
+            ['Gjør oppgaver, finn inntrengerne', 'Mannskapet går rundt i huset og gjør oppgaver. Inntrengerne eliminerer folk i det skjulte. Alle kan kalle inn et møte og la gruppen stemme.'],
+        ],
+        irlLink: 'Slik spiller dere Among Us i virkeligheten →',
+        faqs: [
+            ['Må vi laste ned en app?', 'Nei. Sus Party er et nettsted, ikke en app: Det er ingenting å laste ned fra App Store eller Google Play, og det har ingenting med apper med lignende navn å gjøre. Alt foregår i nettleseren på telefonen. Dere trenger bare internett. Det er med vilje: Uten nedlasting og oppsett er dere i gang på to minutter.'],
+            ['Hvor mange spillere trengs?', '3 til 20+. Til første runde passer 5 til 8 spillere med én inntrenger fint.'],
+            ['Er det gratis?', 'Ja, og spillet vil alltid være gratis. Uten reklame og uten konto for å spille.'],
+        ],
+    },
+    irl: {
+        title: 'Among Us i virkeligheten: spill hjemme med mobilene | Sus Party',
+        description: 'Spill Among Us i virkeligheten, gratis. Telefonene deler ut hemmelige roller, oppgaver, møter og avstemninger for 3 til 20+ spillere. Uten app.',
+        h1: 'Spill Among Us i virkeligheten med Sus Party',
+        lead: 'Hjemmet ditt blir kartet og vennene dine blir de mistenkte. Sus Party tar seg av roller, oppgaver og avstemninger på hver telefon. Resten gjør dere selv.',
+        rolesTitle: 'Rollene',
+        roles: [
+            ['Mannskap', 'Gjør ekte oppgaver rundt i huset og stem for å kaste ut inntrengerne.'],
+            ['Inntrengere', 'Later som de jobber, eliminerer mannskapet i det skjulte og prøver å ikke bli tatt.'],
+        ],
+        setupTitle: 'Gjør klart spillet',
+        steps: [
+            ['Velg rommene', 'Bruk fellesrommene og en møteplass. La private rom være utenfor spillet.'],
+            ['Gjør klar oppgavene', 'Bruk eksempellisten, eller lag en liste som passer hjemmet deres med generatoren.'],
+            ['Del koden', 'Alle blir med med romkoden. Verten starter spillet, og rollene deles ut.'],
+        ],
+        winTitle: 'Hvem vinner?',
+        win: 'Mannskapet vinner når de har stemt ut alle inntrengerne. Når mannskapet er ferdig med oppgavene, blir inntrengerne avslørt og et møte starter. Inntrengerne vinner hvis de eliminerer hele mannskapet.',
+        faqs: [
+            ['Trenger vi en app?', 'Nei. Alle åpner susparty.com i nettleseren på telefonen og blir med med romkoden.'],
+            ['Hvor mange spillere?', '3 til 20+. Det trengs minst to mannskapsmedlemmer per inntrenger.'],
+            ['Er Sus Party et offisielt Among Us-spill?', 'Nei. Sus Party er et uavhengig spill og har ingenting med Innersloth å gjøre.'],
+        ],
+    },
+};
+
+const sv = {
+    hreflang: 'sv',
+    nav: { play: 'Spela', irl: 'Among Us i verkligheten' },
+    footerNote: 'Sus Party är ett fristående partyspel. Det är inte anknutet till, godkänt eller sponsrat av Innersloth eller Among Us.',
+    footerContact: 'Frågor eller problem? Skriv till ',
+    common: {
+        tour: {
+            title: 'Så ser en omgång ut',
+            steps: [
+                ['Alla får en hemlig roll.', 'Mobilskärm med en hemlig roll.'],
+                ['Besättningen gör riktiga uppgifter runt om i huset.', 'Skärm med en riktig uppgift och rummet där den ska göras.'],
+                ['Inkräktarna låtsas och spelar sabotagekort.', 'Skärm med en inkräktare med sabotagekort på handen.'],
+                ['Hittat en eliminerad spelare? Alla samlas.', 'Skärm för nödmöte som visar vem som har kommit.'],
+                ['Diskutera, och rösta sedan.', 'Röstningsskärm med varje spelares ansikte.'],
+            ],
+        },
+        eyebrow: 'Sus Party · Gratis spel i webbläsaren',
+        start: 'Starta ett spel',
+        generator: 'Skapa en uppgiftslista',
+        note: 'Gratis · Inget konto eller nedladdning · 3 till 20+ spelare',
+        faqTitle: 'Vanliga frågor',
+        readyTitle: 'Redo att spela?',
+        readyText: 'Öppna Sus Party, skapa ett rum och dela koden. Ni är igång på två minuter.',
+    },
+    home: {
+        title: 'Sus Party: gratis partyspel i mobilen, som Among Us',
+        description: 'Ett gratis partyspel inspirerat av Among Us och Maffia. Alla spelar i mobilen och går runt i huset. För 3 till 20+ spelare, utan app.',
+        h1: 'Partyspelet som Among Us, i verkligheten',
+        lead: 'Sus Party är väldigt likt Among Us i verkligheten eller Maffia. Det är jättelätt att spela och perfekt för fester och träffar. Alla får en hemlig roll i mobilen, gör riktiga uppgifter runt om i huset och försöker avslöja inkräktarna.',
+        stepsTitle: 'Så funkar det',
+        steps: [
+            ['Skapa spelet', 'En värd öppnar susparty.com och skapar ett rum. De andra går med med koden på fyra bokstäver.'],
+            ['Få din roll', 'De flesta tillhör besättningen. En eller flera inkräktare gömmer sig bland dem.'],
+            ['Gör uppgifter, hitta inkräktarna', 'Besättningen går runt i huset och gör uppgifter. Inkräktarna eliminerar folk i hemlighet. Alla kan kalla till möte och låta gruppen rösta.'],
+        ],
+        irlLink: 'Så spelar ni Among Us i verkligheten →',
+        faqs: [
+            ['Behöver vi ladda ner en app?', 'Nej. Sus Party är en webbplats, inte en app: Det finns inget att ladda ner från App Store eller Google Play, och det har inget med appar med liknande namn att göra. Allt sker i mobilens webbläsare. Ni behöver bara internet. Det är med flit: Utan nedladdning och installation är ni igång på två minuter.'],
+            ['Hur många spelare behövs?', '3 till 20+. Första gången passar 5 till 8 spelare med en inkräktare bra.'],
+            ['Är det gratis?', 'Ja, och spelet kommer alltid att vara gratis. Utan reklam och utan konto för att spela.'],
+        ],
+    },
+    irl: {
+        title: 'Among Us i verkligheten: spela hemma med mobilerna | Sus Party',
+        description: 'Spela Among Us i verkligheten, gratis. Mobilerna delar ut hemliga roller, uppgifter, möten och omröstningar för 3 till 20+ spelare. Utan app.',
+        h1: 'Spela Among Us i verkligheten med Sus Party',
+        lead: 'Ditt hem blir kartan och dina vänner blir de misstänkta. Sus Party sköter roller, uppgifter och omröstningar i varje mobil. Resten gör ni själva.',
+        rolesTitle: 'Rollerna',
+        roles: [
+            ['Besättning', 'Gör riktiga uppgifter runt om i huset och röstar för att kasta ut inkräktarna.'],
+            ['Inkräktare', 'Låtsas jobba, eliminerar besättningen i hemlighet och försöker att inte åka fast.'],
+        ],
+        setupTitle: 'Förbered spelet',
+        steps: [
+            ['Välj rummen', 'Använd de gemensamma rummen och en mötesplats. Håll privata rum utanför spelet.'],
+            ['Förbered uppgifterna', 'Använd exempellistan, eller skapa en lista som passar ert hem med generatorn.'],
+            ['Dela koden', 'Alla går med med rumskoden. Värden startar spelet och rollerna delas ut.'],
+        ],
+        winTitle: 'Vem vinner?',
+        win: 'Besättningen vinner när den har röstat ut alla inkräktare. När besättningen är klar med uppgifterna avslöjas inkräktarna och ett möte börjar. Inkräktarna vinner om de eliminerar hela besättningen.',
+        faqs: [
+            ['Behöver vi en app?', 'Nej. Alla öppnar susparty.com i mobilens webbläsare och går med med rumskoden.'],
+            ['Hur många spelare?', '3 till 20+. Det behövs minst två besättningsmedlemmar per inkräktare.'],
+            ['Är Sus Party ett officiellt Among Us-spel?', 'Nej. Sus Party är ett fristående spel och har ingenting med Innersloth att göra.'],
+        ],
+    },
+};
+
+export const TRANSLATED_CONTENT = { fr, es, de, ro, pt, no, sv };

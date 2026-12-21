@@ -6,7 +6,7 @@ import './InfoPage.css';
 const FAQS = [
     {
         q: 'What happens to my selfie?',
-        a: 'Your selfie is optional. A current room connection is required to view it. Photos expire after 24 hours. The server deletes expired photos at startup and during its five-minute cleanup cycle. It also deletes your photo when you leave the room or when the room closes. A temporary disconnect keeps your photo available for your return, within the same 24-hour limit.',
+        a: 'Your selfie is optional, and you can pick an avatar instead. Only phones and screens connected to your room can see it, and only while you are in the room. It is deleted when you leave the room or when the room closes, and it is never kept longer than 12 hours. If your phone drops off for a moment, your photo waits for you to come back. Photos are never saved to your stats or game records, and the server clears out any leftover photos every few minutes and every time it restarts.',
     },
     {
         q: 'Does Sus Party know who I am?',
@@ -14,8 +14,13 @@ const FAQS = [
     },
     {
         q: 'Is Sus Party free?',
-        a: 'Yes. Sus Party is free, with no account, ads, or app-store purchase. Open it in your browser, prepare a task pack, and invite friends with your room code.',
+        a: 'Yes. Sus Party is free, with no ads or app-store purchase, and nobody needs an account to play. Open it in your browser, prepare a task pack, and invite friends with your room code.',
         href: '/among-us-irl-task-generator', linkLabel: 'Prepare your first task pack',
+    },
+    {
+        q: 'Do I need an account?',
+        a: 'No. Players never sign in. Hosts can sign in with Google or a code sent to their email, so their saved task lists show up on any phone or laptop instead of living in one browser. Accounts are for people 13 or older and keep only what we need to sign you in.',
+        href: '/privacy', linkLabel: 'What we keep',
     },
     {
         q: 'Do I need to install an app?',
@@ -66,8 +71,8 @@ const FAQS = [
         href: '/among-us-irl-task-generator?venue=other&players=8', linkLabel: 'Choose your task locations',
     },
     {
-        q: 'Do we need a TV or laptop?',
-        a: 'No. A phone-only game works. Larger devices act as the Reactor display rather than as players. Add one if you want the shared meltdown mini-game; each player still uses a phone.',
+        q: 'Do we need a laptop?',
+        a: 'No. A phone-only game works. A laptop or desktop acts as the Reactor display rather than as players. Add one if you want the shared meltdown mini-game; each player still uses a phone.',
     },
     {
         q: 'Does completing tasks win the game?',
@@ -78,6 +83,11 @@ const FAQS = [
         q: 'Is Sus Party the imposter word game?',
         a: 'No. Sus Party uses physical tasks, sabotage, meetings, and votes. It does not use the shared-secret-word format. Both are social deduction formats, but they create different clues and need different setups.',
         href: '/social-deduction-games', linkLabel: 'Compare social deduction formats',
+    },
+    {
+        q: 'How do I contact you?',
+        a: 'Email support@susparty.com with questions, bugs, or anything that went wrong in a game.',
+        href: 'mailto:support@susparty.com', linkLabel: 'Email support@susparty.com',
     },
     {
         q: 'Is Sus Party affiliated with Innersloth or Among Us?',

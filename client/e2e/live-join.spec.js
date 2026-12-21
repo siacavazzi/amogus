@@ -13,7 +13,7 @@ async function arriveLate(browser, code, name) {
     await late.goto(`/play?room=${code}`);
     await expect(late.getByTestId('round-on-notice')).toHaveText(/as crew or intruder/);
     await late.getByPlaceholder(/name/i).first().fill(name);
-    await late.getByText('Next: Choose Avatar').click();
+    await h.nextToAvatars(late);
     await late.getByRole('button', { name: 'Join Game', exact: true }).click();
     return late;
 }
@@ -36,7 +36,7 @@ test('a latecomer is dealt into the running round with a secret role', async ({ 
     await expect(late.getByText("You're in this round")).toBeVisible();
     const lateIsIntruder = (await h.revealAllRoles([late])).length === 1;
     await expect(h.roundButton(late)).toBeVisible();
-    await expect(late.getByText(lateIsIntruder ? 'ENTER VENT' : 'CALL MEETING')).toBeVisible();
+    await expect(lateIsIntruder ? late.getByTestId('active-effects') : late.getByText('CALL MEETING')).toBeVisible();
 
     // A late intruder's teammates hear who joined them; crew phones get no such message.
     if (lateIsIntruder) {

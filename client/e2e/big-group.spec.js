@@ -82,7 +82,10 @@ test('thirty phones play a whole round with a meeting and vote, then start anoth
     if (await needed.isVisible()) {
         const [, want, have] = (await needed.textContent()).match(/(\d+) tasks\. The room has (\d+)/).map(Number);
         await host.getByRole('button', { name: /^Tasks \(/ }).click();
-        await host.getByTitle('Tap to let everyone add tasks').click();
+        // A host with no lists of their own already has everyone adding tasks.
+        await expect(host.getByTitle(/^Tap to (let everyone add tasks|make host-only)$/)).toBeVisible();
+        const turnOn = host.getByTitle('Tap to let everyone add tasks');
+        if (await turnOn.isVisible()) await turnOn.click();
         await host.getByRole('button', { name: /^Players \(/ }).click();
         const writers = guests.slice(0, 4);
         const each = Math.ceil((want - have) / writers.length);
@@ -114,7 +117,7 @@ test('thirty phones play a whole round with a meeting and vote, then start anoth
     for (const phone of phones) await expect(phone.getByText('Crewmates Win!'), phone.person).toBeVisible({ timeout: 30000 });
 
     // Everyone goes again.
-    for (const phone of phones) await phone.getByRole('button', { name: /Play Again/ }).click();
+    for (const phone of phones) await h.playAgain(phone);
     for (const phone of phones) await h.expectLobby(phone);
     await expect(host.getByRole('button', { name: 'Players (30)' })).toBeVisible();
     await host.getByText('Start Game').click();

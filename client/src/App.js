@@ -8,6 +8,9 @@ import AdminDashboard from './pages/admin/AdminDashboard';
 import VersionPage from './pages/version/VersionPage';
 import FaqPage from './pages/info/FaqPage';
 import AboutPage from './pages/info/AboutPage';
+import PrivacyPage from './pages/info/PrivacyPage';
+import AccountPage from './pages/account/AccountPage';
+import StatsPage from './pages/account/StatsPage';
 import AmongUsIrlPage from './pages/seo/AmongUsIrlPage';
 import HowToPlayIrlPage from './pages/seo/HowToPlayIrlPage';
 import TaskIdeasPage from './pages/seo/TaskIdeasPage';
@@ -19,9 +22,10 @@ import AdultPartyPage from './pages/seo/AdultPartyPage';
 import MurderMysteryPage from './pages/seo/MurderMysteryPage';
 import AdultBirthdayPage from './pages/seo/AdultBirthdayPage';
 import GameNightPage from './pages/seo/GameNightPage';
-import FamilyCleanupPage from './pages/seo/FamilyCleanupPage';
 import TraitorsAtHomePage from './pages/seo/TraitorsAtHomePage';
 import PhonePartyPage from './pages/seo/PhonePartyPage';
+import QuickPage from './pages/seo/QuickPage';
+import { QUICK_PAGE_PATHS } from './pages/seo/quickPages';
 import SleepoverPage from './pages/seo/SleepoverPage';
 import FamilyReunionPage from './pages/seo/FamilyReunionPage';
 import RoleGeneratorPage from './pages/seo/RoleGeneratorPage';
@@ -41,14 +45,11 @@ import { usePageMeta } from './seo/usePageMeta';
 import { applyDocumentLanguage } from './i18n';
 
 const StylePreview = lazy(() => import('./preview/StylePreview'));
+const FxPreview = lazy(() => import('./preview/FxPreview'));
 
 function getRoute() {
   const roomCode = getRoomCodeFromSearch();
   const normalizedPath = window.location.pathname.replace(/\/+$/, '') || '/';
-
-  if (normalizedPath === '/make-cleaning-fun-for-kids' || normalizedPath.startsWith('/make-cleaning-fun-for-kids/')) {
-    return 'family-cleanup';
-  }
 
   if (normalizedPath === '/among-us-irl-task-generator' || normalizedPath.startsWith('/among-us-irl-task-generator/')) {
     return 'task-generator';
@@ -77,6 +78,10 @@ function getRoute() {
   if (normalizedPath === '/about' || normalizedPath.startsWith('/about/')) {
     return 'about';
   }
+
+  if (normalizedPath === '/privacy') return 'privacy';
+  if (normalizedPath === '/account') return 'account';
+  if (normalizedPath === '/account/stats') return 'account-stats';
 
   if (normalizedPath === '/among-us-irl' || normalizedPath.startsWith('/among-us-irl/')) {
     return 'among-us-irl';
@@ -174,6 +179,9 @@ function getRoute() {
     return 'holiday-party';
   }
 
+  const quickPath = QUICK_PAGE_PATHS.find(path => normalizedPath === path || normalizedPath.startsWith(`${path}/`));
+  if (quickPath) return `quick:${quickPath}`;
+
   if (normalizedPath === '/' || normalizedPath === '/index.html') {
     return 'landing';
   }
@@ -202,6 +210,9 @@ function App() {
   if (process.env.NODE_ENV === 'development' && window.location.pathname === '/style-preview') {
     return <Suspense fallback={<div>Loading preview…</div>}><StylePreview /></Suspense>;
   }
+  if (process.env.NODE_ENV === 'development' && window.location.pathname === '/fx-preview') {
+    return <Suspense fallback={<div>Loading preview…</div>}><FxPreview /></Suspense>;
+  }
 
   if (route === 'game') {
     return <GamePage />;
@@ -222,6 +233,10 @@ function App() {
   if (route === 'about') {
     return <AboutPage />;
   }
+
+  if (route === 'privacy') return <PrivacyPage />;
+  if (route === 'account') return <AccountPage />;
+  if (route === 'account-stats') return <StatsPage />;
 
   if (route === 'among-us-irl') {
     return <AmongUsIrlPage />;
@@ -258,7 +273,6 @@ function App() {
   if (route === 'murder-mystery') return <MurderMysteryPage />;
   if (route === 'adult-birthday') return <AdultBirthdayPage />;
   if (route === 'game-night') return <GameNightPage />;
-  if (route === 'family-cleanup') return <FamilyCleanupPage />;
   if (route === 'traitors-at-home') return <TraitorsAtHomePage />;
   if (route === 'phone-party') return <PhonePartyPage />;
   if (route === 'sleepover') return <SleepoverPage />;
@@ -271,6 +285,8 @@ function App() {
   if (route === 'youth-groups') return <YouthGroupsPage />;
   if (route === 'printable-cards') return <PrintableTaskCardsPage />;
   if (route === 'holiday-party') return <HolidayPartyPage />;
+
+  if (route.startsWith('quick:')) return <QuickPage path={route.slice(6)} />;
 
   if (route === 'not-found') return <NotFoundPage />;
   return <LandingPage />;

@@ -5,7 +5,10 @@ import { alternatesFor } from '../../seo/translatedPages';
 import { SiteNav, SiteFooter } from '../../components/SiteChrome';
 import Avatar from '../../components/Avatar';
 import { ArrowRight } from '../../signal/icons';
+import WelcomeBackCard from '../../components/WelcomeBackCard';
+import WhatsNew from '../../components/WhatsNew';
 import { ROOM_QUERY_PARAM, VIA_QUERY_PARAM } from '../../utils/inviteLinks';
+import { CODE_INPUT_PROPS } from '../../utils/codeInputProps';
 
 // Screens captured from a real 8-phone game on the current build (public/images/landing).
 const img = (name) => `/images/landing/${name}.webp`;
@@ -60,13 +63,48 @@ const SUSPECTS = [
 ];
 
 const FAQS = [
-    { q: 'Is it free?', a: 'Yes. No app, no account, no ads. Everyone opens susparty.com in their phone’s browser.' },
+    { q: 'Is Sus Party an app?', a: 'No, and that’s on purpose. Sus Party is a website you open in your phone’s browser, because a party game should start in seconds and downloads and setup are where groups give up. With a link, everyone joins from any phone and you’re playing in two minutes. It’s also a physical game: players get up and move around a real place doing real tasks, instead of sitting around one phone. It isn’t related to any app with a similar name.' },
+    { q: 'Is it free?', a: 'Yes, and the game will always be free to play. We don’t want to nickel-and-dime anyone. No ads, and players don’t need an account.' },
     { q: 'How many people can play?', a: '3 to 20+. Bigger groups get more intruders, and the task generator builds packs for up to 30 players.' },
     { q: 'Where do you play?', a: 'Anywhere people can walk around: a house, apartment, dorm, office, library or camp. Tasks are spread across rooms so people split up.' },
     { q: 'Do we need to be together?', a: 'Yes. The phones connect online, but everyone plays in the same place. Kills, bodies and meetings happen in real life.' },
     { q: 'What are the tasks?', a: 'Short real things, like flipping a bottle, counting fridge magnets or walking up the stairs. Pick a pack for your place or write your own.' },
     { q: 'Do I need a laptop?', a: 'No. It’s optional. A laptop or desktop in the middle becomes the reactor: it shows the room code, task progress and the meltdown. Phones work on their own.' },
 ];
+
+const DESCRIPTION = 'Play Among Us in real life, free in your phone browser. Real tasks, secret roles, meetings and votes for 3 to 20+ players at parties, youth groups and classes.';
+
+// FAQPage markup so search engines and AI answers read the questions (above all: not an app).
+// WebSite + Organization tell Google the site's name and logo, so results and AI answers
+// show "Sus Party" for susparty.com instead of guessing from page titles.
+const SCHEMA = {
+    '@context': 'https://schema.org',
+    '@graph': [
+        {
+            '@type': 'WebSite',
+            '@id': 'https://susparty.com/#website',
+            name: 'Sus Party',
+            url: 'https://susparty.com/',
+            publisher: { '@id': 'https://susparty.com/#organization' },
+        },
+        {
+            '@type': 'Organization',
+            '@id': 'https://susparty.com/#organization',
+            name: 'Sus Party',
+            url: 'https://susparty.com/',
+            logo: 'https://susparty.com/logo512.png',
+            email: 'support@susparty.com',
+        },
+        {
+            '@type': 'FAQPage',
+            mainEntity: FAQS.map((f) => ({
+                '@type': 'Question',
+                name: f.q,
+                acceptedAnswer: { '@type': 'Answer', text: f.a },
+            })),
+        },
+    ],
+};
 
 function Phone({ name, alt, className = '', loading = 'lazy' }) {
     return (
@@ -148,10 +186,7 @@ function JoinForm() {
                     value={clean}
                     onChange={(e) => setCode(e.target.value)}
                     placeholder="CODE"
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck="false"
-                    inputMode="text"
+                    {...CODE_INPUT_PROPS}
                     maxLength={4}
                 />
                 <button type="submit" className="sl-btn sl-btn--ink">Join</button>
@@ -218,10 +253,11 @@ function WhoDidIt() {
 
 function LandingPage() {
     usePageMeta({
-        title: 'Sus Party | Free Among Us IRL Game for 3 to 20+ Players',
-        description: 'Play Among Us in real life, free in your phone browser. Real tasks, secret roles, meetings and votes for 3 to 20+ players at parties, youth groups and classes.',
+        title: 'Sus Party | Free Among Us-Inspired Party Game for 3 to 20+ Players',
+        description: DESCRIPTION,
         canonical: 'https://susparty.com/',
         alternates: alternatesFor('home'),
+        schema: SCHEMA,
     });
 
     return (
@@ -231,15 +267,17 @@ function LandingPage() {
                 <SiteNav />
                 <div className="sl-wrap sl-hero__grid">
                     <div className="sl-hero__text">
-                        <h1 className="sl-title">Among Us IRL</h1>
+                        <h1 className="sl-title">Spot the intruder</h1>
                         <p className="sl-lede">
                             Like Among Us or Mafia, but at your party. Everyone gets a secret role on their
                             phone, spreads out to do real tasks, and tries to catch the intruder.
                         </p>
                         <div className="sl-hero__cta">
                             <a href="/play" className="sl-btn sl-btn--ink sl-btn--big sl-hero__start">Start a game <ArrowRight size="1em" /></a>
-                            <p className="sl-hero__facts">Free in the browser, for 3 to 20+ players.</p>
+                            <p className="sl-hero__facts">Free in the browser, for 3 to 20+ players. No app to download.</p>
                         </div>
+                        <WelcomeBackCard style={{ marginTop: 18 }} />
+                        <WhatsNew />
                     </div>
                     <HeroScene />
                     <JoinForm />
@@ -252,6 +290,22 @@ function LandingPage() {
                     <strong>Hundreds of groups</strong> have hosted a game, <strong>nearly 900 people</strong> played in a
                     month, and the biggest game had <strong>over 40 phones</strong>.
                 </p>
+            </section>
+
+            {/* NO APP: Sus Party is a website, not something you install */}
+            <section className="sl-band sl-band--round sl-noapp" aria-labelledby="sl-noapp-h">
+                <div className="sl-wrap">
+                    <h2 id="sl-noapp-h" className="sl-h2">No app. Just a link.</h2>
+                    <p className="sl-body sl-noapp__body">
+                        Sus Party is a website, not an app, and that’s on purpose. No download, no setup, no account
+                        needed to play. Open the link on any phone, iPhone or Android, and you’re in.
+                    </p>
+                    <p className="sl-body sl-noapp__body">
+                        And it isn’t a game you play sitting down. Everyone gets up and moves around a real place,
+                        doing real tasks while someone sneaks around them.
+                    </p>
+                    <p className="sl-body sl-noapp__body"><strong>Free to play, and it always will be.</strong></p>
+                </div>
             </section>
 
             {/* HOW A ROUND GOES */}
@@ -276,13 +330,13 @@ function LandingPage() {
                     <div>
                         <h2 id="sl-intruder-h" className="sl-h2">Unless you’re the intruder.</h2>
                         <p className="sl-body">
-                            Your phone looks just like everyone else’s. Get people alone, then slip into the vent and
-                            play sabotage cards: fake a task, taunt someone, set off a meltdown.
+                            Your phone looks just like everyone else’s. Get people alone, then
+                            play the sabotage cards hidden in your hand: fake a task, taunt someone, set off a meltdown.
                         </p>
                         <p className="sl-body">Then act shocked at the meeting.</p>
                     </div>
                     <div className="sl-pair">
-                        <Phone name="intruder-cards" alt="Intruder’s phone in the vent: kill ready, sabotage cards to play" />
+                        <Phone name="intruder-cards" alt="Intruder’s phone: sabotage cards in a hand that looks like tasks, and the effects running" />
                         <Phone name="phone-meltdown" alt="Meltdown screen: 58 seconds to type a code in at the reactor" className="sl-phone--back" />
                     </div>
                 </div>
@@ -346,13 +400,13 @@ function LandingPage() {
                 <div className="sl-wrap sl-seo">
                     <h2 id="sl-seo-heading" className="sl-h2 sl-h2--small">Plan your game</h2>
                     <p className="sl-body">
-                        Sus Party is a free browser app for playing Among Us in real life with 3 to 20+ people.
+                        Sus Party is a free browser game, not an app, for playing Among Us in real life with 3 to 20+ people.
                         Compare <a href="/social-deduction-games">social deduction games to play in person</a>,
                         plan an <a href="/among-us-birthday-party">Among Us birthday party</a>, or
                         find <a href="/party-games-for-10-people">party games for ten friends</a>.
                     </p>
                     <ul className="sl-links">
-                        <li><a href="/among-us-irl">Free Among Us IRL app</a></li>
+                        <li><a href="/among-us-irl">Among Us IRL, no app needed</a></li>
                         <li><a href="/how-to-play">How to play</a></li>
                         <li><a href="/among-us-irl-task-ideas">Task ideas at home</a></li>
                         <li><a href="/among-us-irl-task-generator">Task generator</a></li>

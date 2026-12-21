@@ -1,11 +1,16 @@
 import React, { useState, useContext, useEffect, useRef } from 'react';
 import { DataContext } from '../GameContext';
-import { Users, Play, ChevronDown, ChevronUp, List, Download, Trash2, Check, LogOut, MapPin, Settings, ArrowRight, ArrowLeft, X, Zap, Copy, Sparkles, Minus, Plus } from '../signal/icons';
+import { Users, Play, ChevronDown, ChevronUp, List, Download, Trash2, Check, Star, StarFilled, LogOut, MapPin, Settings, ArrowRight, ArrowLeft, X, Zap, Copy, Sparkles, Minus, Plus } from '../signal/icons';
 import { readGeneratedSetup, clearGameDraft } from './seo/gameDraft';
+import { readPendingSavedGame, clearPendingSavedGame } from '../utils/savedGame';
 import { AUTO_INTRUDERS_SUMMARY, AUTO_TASKS_SUMMARY, TASKS_PER_CREWMATE, playersForIntruders } from '../utils/intruders';
 import { sendClientMetric } from '../utils/clientMetrics';
 import '../signal/host.css';
 import { getLanguage, t, tk } from '../i18n';
+import AccountButton from '../account/AccountButton';
+import SaveListsPrompt from '../account/SaveListsPrompt';
+import { useAccount } from '../account/accountStore';
+import { CODE_INPUT_PROPS } from '../utils/codeInputProps';
 
 const DEFAULT_CARD_DECK_COUNTS = {
     self_report: 4,
@@ -15,6 +20,9 @@ const DEFAULT_CARD_DECK_COUNTS = {
     remote_sabotage: 3,
     shorten_meltdown: 3,
     area_denial_per_location: 2,
+    steal_tasks: 3,
+    reshuffle: 1,
+    rally: 1,
 };
 
 const CARD_DECK_PRESETS = [
@@ -46,13 +54,16 @@ const CARD_DECK_PRESETS = [
 ];
 
 const CARD_COUNT_CONTROLS = [
-    { key: 'self_report', label: tk('Self Report'), description: tk('Call a body-found meeting.') },
+    { key: 'self_report', label: tk('Emergency Meeting'), description: tk('Call a meeting right now.') },
     { key: 'emp', label: tk('EMP'), description: tk('Temporarily disable player devices.') },
-    { key: 'fake_task', label: tk('Fake Task'), description: tk('Send fake tasks to crewmates.') },
+    { key: 'fake_task', label: tk('Fake Task'), description: tk('Send a fake Priority task to a crewmate.') },
     { key: 'taunt_message', label: tk('Taunt Message'), description: tk('Send anonymous taunts to crewmates.') },
     { key: 'remote_sabotage', label: tk('Remote Sabotage'), description: tk('Trigger reactor meltdown remotely.') },
     { key: 'shorten_meltdown', label: tk('Shorten Meltdown'), description: tk('Reduce the next meltdown timer.') },
     { key: 'area_denial_per_location', label: tk('Area Denial / Location'), description: tk('Cards created for each enabled location.') },
+    { key: 'steal_tasks', label: tk('Steal Tasks'), description: tk("See a crewmate's tasks and take them.") },
+    { key: 'reshuffle', label: tk('Reshuffle'), description: tk('Deal every crewmate a new hand of tasks.') },
+    { key: 'rally', label: tk('Rally'), description: tk('Games with one intruder only. Send every crewmate to one area.') },
 ];
 
 // Defined outside GameConfigPage: a component made inside it is a new type each render, so
@@ -110,6 +121,24 @@ function getDeviceId() {
     return deviceId;
 }
 
+// Asks before a saved list goes (lots of players are kids, and taps are easy).
+function DeleteListConfirm({ name, onYes, onNo }) {
+    const ref = useRef(null);
+    // The saved lists scroll in a short box; bring the question into view once.
+    useEffect(() => {
+        if (ref.current && ref.current.scrollIntoView) ref.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, []);
+    return (
+        <div ref={ref} className="hs-confirm" role="group" aria-label={t('Delete {name}', { name })}>
+            <p>{t('Delete this list? It leaves your lists, but anyone with the code can still play it.')}</p>
+            <div className="hs-confirm__row">
+                <button type="button" className="sg-btn hs-confirm__yes" onClick={onYes}>{t('Yes, delete')}</button>
+                <button type="button" className="sg-btn sg-btn-line" onClick={onNo}>{t('Keep it')}</button>
+            </div>
+        </div>
+    );
+}
+
 function GameConfigPage() {
     const { socket, roomCode, connected } = useContext(DataContext);
     
@@ -143,7 +172,14 @@ function GameConfigPage() {
     const [starterTemplate, setStarterTemplate] = useState(null);
     const [starterTemplateDismissed, setStarterTemplateDismissed] = useState(false);
     const [loadTaskListCode, setLoadTaskListCode] = useState('');
+    // How the host picked the list, for the round stats: example, saved, code, generator.
+    const pickedViaRef = useRef(null);
     const [currentTaskList, setCurrentTaskList] = useState(null);
+    // The Example List copy doesn't count: it's ours, not the host's.
+    const isExampleList = (list) => Boolean(list.source_template) && list.source_template !== 'saved_game';
+    const hasOwnLists = myTaskLists.some((list) => !isExampleList(list));
+    const hasOwnListsRef = useRef(hasOwnLists);
+    hasOwnListsRef.current = hasOwnLists;
     const [taskListLoading, setTaskListLoading] = useState(false);
     const [taskListApplied, setTaskListApplied] = useState(false);
     const [generatedDraft, setGeneratedDraft] = useState(readGeneratedSetup);
@@ -156,6 +192,10 @@ function GameConfigPage() {
     const deviceId = useRef(getDeviceId()).current;
     const pendingSettingsStepRef = useRef(false);
     const pendingRoomOpenRef = useRef(false);
+    // When to suggest signing in: right after a list is made, loaded by code, or picked from
+    // this browser's saved lists (see SaveListsPrompt).
+    const [signInMoment, setSignInMoment] = useState(null);
+    const { listsVersion } = useAccount();
 
     useEffect(() => {
         const timer = setTimeout(() => setShowContent(true), 100);
@@ -171,6 +211,13 @@ function GameConfigPage() {
             socket.emit('get_my_task_lists', { player_id: deviceId, lang: getLanguage() });
         }
     }, [socket, roomCode, deviceId]);
+
+    // Signing in or out changes whose lists these are.
+    useEffect(() => {
+        if (socket && deviceId && listsVersion > 0) {
+            socket.emit('get_my_task_lists', { player_id: deviceId, lang: getLanguage() });
+        }
+    }, [socket, deviceId, listsVersion]);
 
     // Listen for config updates from server
     useEffect(() => {
@@ -202,7 +249,8 @@ function GameConfigPage() {
 
             if (pendingRoomOpenRef.current) {
                 pendingRoomOpenRef.current = false;
-                socket.emit('open_room', { room_code: roomCode });
+                // A host with no lists of their own starts with everyone adding tasks (they can turn it off).
+                socket.emit('open_room', { room_code: roomCode, group_tasks: !hasOwnListsRef.current });
             }
         };
 
@@ -233,6 +281,7 @@ function GameConfigPage() {
             console.log('Task list created:', data);
             setCurrentTaskList(data.task_list);
             setTaskListLoading(false);
+            setSignInMoment('created');
             if (generatedImportRef.current) {
                 generatedImportRef.current = false;
                 const settings = generatedDraft?.recommendations;
@@ -338,6 +387,7 @@ function GameConfigPage() {
     const importGeneratedTasks = () => {
         if (!socket || !generatedDraft || taskListLoading) return;
         generatedImportRef.current = true;
+        pickedViaRef.current = 'generator';
         setGeneratedImportError('');
         setTaskListLoading(true);
         setTaskListApplied(false);
@@ -355,12 +405,27 @@ function GameConfigPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [socket, generatedDraft]);
 
+    // A "Save this game" link opened earlier on this phone: its tasks load like a typed list code.
+    useEffect(() => {
+        const code = readPendingSavedGame();
+        if (!socket || !code || generatedDraft) return;
+        clearPendingSavedGame();
+        setTaskListLoading(true);
+        setTaskListApplied(false);
+        socket.emit('load_task_list', { code });
+        setSignInMoment('code');
+        socket.emit('save_task_list_to_user', { player_id: deviceId, code });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [socket]);
+
     const loadTaskListByCode = () => {
         if (!loadTaskListCode.trim()) return;
         setTaskListLoading(true);
         setTaskListApplied(false);
         const code = loadTaskListCode.trim().toUpperCase();
+        pickedViaRef.current = 'code';
         socket.emit('load_task_list', { code });
+        setSignInMoment('code');
         // Auto-save to user's list when loading by code
         socket.emit('save_task_list_to_user', { player_id: deviceId, code });
         setLoadTaskListCode('');
@@ -375,6 +440,7 @@ function GameConfigPage() {
     const useStarterTaskList = () => {
         if (!socket || !starterTemplate) return;
 
+        pickedViaRef.current = 'example';
         setTaskListLoading(true);
         setTaskListApplied(false);
 
@@ -396,19 +462,29 @@ function GameConfigPage() {
         setTaskListLoading(true);
         socket.emit('apply_task_list_to_game', {
             room_code: roomCode,
-            task_list_code: currentTaskList.code
+            task_list_code: currentTaskList.code,
+            picked_via: pickedViaRef.current || 'saved',
         });
     };
 
     const clearTaskListSelection = () => {
         setCurrentTaskList(null);
         setTaskListApplied(false);
+        pickedViaRef.current = null;
     };
 
+    // Deleting asks first, on the row itself (lots of players are kids, and taps are easy).
+    const [confirmDeleteCode, setConfirmDeleteCode] = useState(null);
     const deleteTaskList = (code) => {
-        if (window.confirm('Are you sure you want to delete this task list?')) {
-            socket.emit('delete_task_list', { player_id: deviceId, code });
-        }
+        setConfirmDeleteCode(null);
+        socket.emit('delete_task_list', { player_id: deviceId, code });
+    };
+
+    const starTaskList = (list) => {
+        const starred = !list.starred;
+        // Show it at once; the server's reply brings the new order.
+        setMyTaskLists((prev) => prev.map((item) => (item.code === list.code ? { ...item, starred } : item)));
+        socket.emit('star_task_list', { player_id: deviceId, code: list.code, starred, lang: getLanguage() });
     };
 
     const handleOpenRoom = () => {
@@ -465,7 +541,7 @@ function GameConfigPage() {
         <>
             <div style={{ display: 'grid', gap: 10 }}>
                 <h1 className="sg-big sg-h1">{t('Task list')}</h1>
-                <p className="sg-lede hs-muted">{t('Load a saved task list, or skip to create tasks with your group')}</p>
+                <p className="sg-lede hs-muted">{t('Pick a list, or make one together once everyone joins')}</p>
             </div>
 
             {generatedDraft && (
@@ -512,14 +588,12 @@ function GameConfigPage() {
                 <div className="hs-inline">
                     <input
                         id="task-list-code"
-                        type="text"
+                        {...CODE_INPUT_PROPS}
                         value={loadTaskListCode}
-                        onChange={(e) => setLoadTaskListCode(e.target.value.toUpperCase())}
+                        onChange={(e) => setLoadTaskListCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                         onKeyPress={(e) => e.key === 'Enter' && loadTaskListByCode()}
                         placeholder={t('6-letter code')}
                         maxLength={6}
-                        autoCapitalize="characters"
-                        spellCheck="false"
                         className="hs-input hs-input--code"
                     />
                     <button
@@ -541,9 +615,10 @@ function GameConfigPage() {
                         <div className="hs-lists">
                             {myTaskLists.map((list) => {
                                 const selected = currentTaskList?.code === list.code;
+                                const confirming = confirmDeleteCode === list.code;
                                 return (
+                                    <React.Fragment key={list.code}>
                                     <div
-                                        key={list.code}
                                         role="button"
                                         tabIndex={0}
                                         aria-current={selected}
@@ -551,7 +626,9 @@ function GameConfigPage() {
                                         onClick={() => {
                                             setTaskListLoading(true);
                                             setTaskListApplied(false);
+                                            pickedViaRef.current = isExampleList(list) ? 'example' : 'saved';
                                             socket.emit('load_task_list', { code: list.code });
+                                            setSignInMoment('saved');
                                         }}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter' || e.key === ' ') {
@@ -569,16 +646,39 @@ function GameConfigPage() {
                                             type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                deleteTaskList(list.code);
+                                                starTaskList(list);
+                                            }}
+                                            className={`hs-round hs-star${list.starred ? ' hs-star--on' : ''}`}
+                                            style={{ background: selected ? 'rgba(0,0,0,0.07)' : undefined }}
+                                            title={list.starred ? t('Starred') : t('Star')}
+                                            aria-pressed={Boolean(list.starred)}
+                                            aria-label={list.starred ? t('Unstar {name}', { name: list.name }) : t('Star {name}', { name: list.name })}
+                                        >
+                                            {list.starred ? <StarFilled size={20} /> : <Star size={20} />}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setConfirmDeleteCode(confirming ? null : list.code);
                                             }}
                                             className="hs-round"
                                             style={{ background: selected ? 'rgba(0,0,0,0.07)' : undefined, color: 'inherit' }}
                                             title={t('Delete')}
+                                            aria-expanded={confirming}
                                             aria-label={t('Delete {name}', { name: list.name })}
                                         >
                                             <Trash2 size={18} />
                                         </button>
                                     </div>
+                                    {confirming && (
+                                        <DeleteListConfirm
+                                            name={list.name}
+                                            onYes={() => deleteTaskList(list.code)}
+                                            onNo={() => setConfirmDeleteCode(null)}
+                                        />
+                                    )}
+                                    </React.Fragment>
                                 );
                             })}
                         </div>
@@ -617,6 +717,8 @@ function GameConfigPage() {
                 </div>
             )}
 
+            {currentTaskList && <SaveListsPrompt moment={signInMoment} key={signInMoment} />}
+
             <div style={{ display: 'grid', gap: 10 }}>
                 <button type="button" onClick={proceedToSettings} disabled={taskListLoading || !connected} className="sg-btn sg-btn-white" style={{ minHeight: 68, fontSize: 19 }}>
                     {currentTaskList
@@ -624,9 +726,11 @@ function GameConfigPage() {
                         : <><span>{t('Create Tasks with Group')}</span><ArrowRight size={24} /></>}
                 </button>
                 <p className="hs-hint hs-muted">
-                    {currentTaskList
-                        ? t('You can still add more tasks after opening the room')
-                        : t('All players can add tasks together after joining')}
+                    {!currentTaskList
+                        ? t('Everyone adds tasks from their own phone in the lobby. You can turn this off.')
+                        : hasOwnLists
+                            ? t('You can still add more tasks after opening the room')
+                            : t('Everyone can add more tasks from their phone in the lobby. You can turn this off.')}
                 </p>
             </div>
         </>
@@ -901,9 +1005,12 @@ function GameConfigPage() {
                             {copied ? <Check size={18} /> : <Copy size={18} />}
                         </button>
                     </div>
-                    <button type="button" onClick={handleLeaveRoom} className="hs-round" title={t('Leave room')} aria-label={t('Leave room')}>
-                        <LogOut size={20} />
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <AccountButton />
+                        <button type="button" onClick={handleLeaveRoom} className="hs-round" title={t('Leave room')} aria-label={t('Leave room')}>
+                            <LogOut size={20} />
+                        </button>
+                    </div>
                 </div>
 
                 <p className="hs-steps">{t('Step {step} of 2', { step: step === 'tasklist' ? 1 : 2 })}</p>

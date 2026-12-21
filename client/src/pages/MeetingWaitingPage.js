@@ -1,4 +1,5 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
+import { emitAsPlayer } from '../utils/playerCommand';
 import { DataContext } from '../GameContext';
 import MUECustomSlider from '../components/swiper';
 import LeaveGameButton from '../components/LeaveGameButton';
@@ -7,10 +8,12 @@ import { readyNeeded } from '../utils/meetingQuorum';
 import { Check, Skull } from '../signal/icons';
 import { Face, Words, takeOrigin, vibrate } from '../signal';
 import { t } from '../i18n';
+import { AlarmRings, CallBadge } from '../signal/Burst';
 
 // Every phone floods yellow at once: the meeting is the loudest moment in the game.
 const MeetingWaitingPage = ({ tutorialMode = false, tutorialHighlightTarget = null }) => {
-  const { playerState, players, meetingState, socket, roundId, connected } = useContext(DataContext);
+  const game = useContext(DataContext);
+  const { playerState, players, meetingState, socket, roundId, connected } = game;
   const highlightReadySlider = tutorialMode && tutorialHighlightTarget === 'ready-slider';
   const [origin] = useState(() => takeOrigin());
 
@@ -39,20 +42,17 @@ const MeetingWaitingPage = ({ tutorialMode = false, tutorialHighlightTarget = nu
       meeting_id: meetingState?.id || meetingState?.meeting_id,
     };
     // On prod 26 ready slides came from a socket that had reconnected but never rejoined, and
-    // the server threw them away while the meeting waited. Rejoin, then send the slide again.
-    socket.emit('ready', payload, (result) => {
-      if (result?.ok !== false || !/^Reconnect before/.test(result?.error || '')) return;
-      socket.once('game_joined', () => socket.emit('ready', payload));
-      socket.emit('rejoin', { player_id: playerId });
-    });
+    // the server threw them away while the meeting waited. sendAsPlayer rejoins and sends it again.
+    emitAsPlayer(game, 'ready', payload);
   };
 
   const handleImDead = () => {
-    if(!window.confirm('Are you sure you want to mark yourself as dead?')) {
+    if (playerState?.sus) return;
+    if(!window.confirm(t('Are you sure you want to mark yourself as dead?'))) {
       return;
     }
     if (socket) {
-      socket.emit('player_dead', {
+      emitAsPlayer(game, 'player_dead', {
         player_id: playerState?.player_id || playerState?.playerId || localStorage.getItem('player_id'),
         round_id: meetingState?.round_id || roundId,
         meeting_id: meetingState?.id || meetingState?.meeting_id,
@@ -74,18 +74,27 @@ const MeetingWaitingPage = ({ tutorialMode = false, tutorialHighlightTarget = nu
       {!tutorialMode && <LeaveGameButton className="sg-corner" />}
 
       <div className="sg-shake sg-center" style={{ animationDelay: '700ms', gap: 16, paddingTop: 12 }}>
-        <h1 className="sg-big sg-h1">
+        <h1 className="sg-big sg-h1" style={{ position: 'relative', isolation: 'isolate' }}>
+          <AlarmRings size={200} delay={380} />
           <Words text={t('EMERGENCY')} delay={420} />
           <br />
           <Words text={t('MEETING')} delay={560} />
         </h1>
 
         {caller && !tasksDone ? (
-          <Face player={caller} size={104} className="sg-a sg-pop" style={{ animationDelay: '820ms' }} />
+          <div style={{ position: 'relative' }}>
+            <Face player={caller} size={104} className="sg-a sg-pop" style={{ animationDelay: '820ms' }} />
+            <CallBadge delay={1050} size={38} />
+          </div>
         ) : null}
         <p className="sg-lede sg-a sg-rise" style={{ animationDelay: '1000ms' }}>
           {tasksDone ? t('Every task is done. The intruders are revealed.') : t('{name} called it', { name: meetingState?.player_who_started_it })}
         </p>
+        {tasksDone && (
+          <p className="sg-lede sg-a sg-rise" style={{ animationDelay: '1040ms', fontWeight: 700 }}>
+            {t('Vote out one of them and the crew wins.')}
+          </p>
+        )}
         <p className="sg-small sg-a sg-rise" style={{ animationDelay: '1090ms' }}>
           {t('Go to the meeting spot, then slide ready')}
         </p>
@@ -134,10 +143,13 @@ const MeetingWaitingPage = ({ tutorialMode = false, tutorialHighlightTarget = nu
       {/* The dock sits in the page's flow and sticks to the bottom, so the slider can never cover
           the death button (on prod it did, on short phones and on the host's longer screen). */}
       <div data-testid="meeting-dock" className="sg-meet-dock">
-        <button type="button" data-testid="im-dead" className="sg-btn sg-btn-line sg-dead-btn" onClick={handleImDead}>
-          <Skull size={24} />
-          {t('I\'ve Been Killed')}
-        </button>
+        {/* Intruders can't be killed: on prod one tapped this by mistake and lost the round. */}
+        {!playerState?.sus && (
+          <button type="button" data-testid="im-dead" className="sg-btn sg-btn-line sg-dead-btn" onClick={handleImDead}>
+            <Skull size={24} />
+            {t('I\'ve Been Killed')}
+          </button>
+        )}
         {!playerState.ready && (
           <div
             className={highlightReadySlider ? 'animate-pulse' : ''}

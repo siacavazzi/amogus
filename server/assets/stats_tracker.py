@@ -88,14 +88,13 @@ class StatsTracker:
     def normalize_acquisition(value):
         value = value if isinstance(value, dict) else {}
         sources = {'direct', 'google', 'bing', 'chatgpt', 'facebook', 'instagram',
-                   'snapchat', 'reddit', 'youtube', 'shared-link', 'other', 'unknown'}
+                   'snapchat', 'reddit', 'youtube', 'shared-link', 'saved-game', 'other', 'unknown'}
         pages = {'/', '/play', '/among-us-irl', '/how-to-play-among-us-irl',
                  '/among-us-irl-task-ideas', '/among-us-irl-task-generator',
                  '/social-deduction-games', '/among-us-birthday-party', '/party-games-for-10-people',
                  '/party-games-for-adults', '/murder-mystery-party-game',
-                 '/birthday-party-games-for-adults', '/game-night-ideas',
-                 '/make-cleaning-fun-for-kids', '/traitors-at-home', '/party-games-on-your-phone',
-                 '/sleepover-games-for-teens', '/indoor-family-reunion-games', '/among-us-role-generator', '/among-us-chores', '/chore-games-for-kids', '/family-cleaning-routine', '/among-us-party-for-kids', '/among-us-irl-for-youth-groups', '/among-us-task-cards-printable', '/holiday-party-games-for-adults', '/how-to-play', '/faq', '/about'}
+                 '/birthday-party-games-for-adults', '/game-night-ideas', '/traitors-at-home', '/party-games-on-your-phone',
+                 '/sleepover-games-for-teens', '/indoor-family-reunion-games', '/among-us-role-generator', '/among-us-chores', '/chore-games-for-kids', '/family-cleaning-routine', '/among-us-party-for-kids', '/among-us-irl-for-youth-groups', '/among-us-task-cards-printable', '/holiday-party-games-for-adults', '/sus-games', '/mafia-game-app', '/how-to-play', '/faq', '/about'}
         source = value.get('source')
         page = value.get('landing_page')
         return {
@@ -226,6 +225,8 @@ class StatsTracker:
                 'player_count_at_start': len(game.players),
                 'active_player_count_at_start': sum(bool(getattr(player, 'active', False)) for player in game.players),
                 'intruder_count': getattr(game, 'numIntruders', None),
+                # How many of this round's intruders were intruder last round too (shuffle-style picks)
+                'repeat_intruders': getattr(game, 'repeat_intruder_count', None),
                 'ruleset': getattr(game, 'ruleset', 'standard'),
                 'task_list_code': getattr(game, 'collaborative_task_list_code', None),
                 'task_fingerprint': hashlib.sha256(json.dumps(content, ensure_ascii=True).encode()).hexdigest(),
@@ -237,7 +238,9 @@ class StatsTracker:
                 'meeting_quorum': getattr(game, 'meeting_quorum', None),
                 'auto_intruders': getattr(game, 'auto_intruders', None),
                 'task_source': game.task_source() if hasattr(game, 'task_source') else None,
+                'task_list_via': getattr(game, 'task_list_via', None) if getattr(game, 'task_list_applied', False) else None,
                 'setup_origin': getattr(game, 'setup_origin', None),
+                **self._group_fields(game),
                 'acquisition': self.normalize_acquisition(getattr(game, 'acquisition', None)),
                 'first_task_seconds': None, 'last_gameplay_at': game.round_started_at,
                 **self.anon_devices(game),
@@ -252,6 +255,18 @@ class StatsTracker:
                 bucket['rooms_started'] += 1
                 game._acquisition_room_started = True
             self._save_locked()
+
+    @staticmethod
+    def _group_fields(game):
+        """Which group played (a one-way hash, never the link token) and whether it came back."""
+        group_return = getattr(game, 'group_return', None) or {}
+        return {
+            'group': getattr(game, 'group_log', None),
+            'group_via': getattr(game, 'group_via', None),
+            'group_return': group_return.get('returning'),
+            'group_rooms_before': group_return.get('rooms_before'),
+            'group_hours_since_last': group_return.get('hours_since_last'),
+        }
 
     def record_player_seen(self, player_id):
         if not player_id:
@@ -388,18 +403,24 @@ class StatsTracker:
                           last_setup_step=getattr(game, 'last_setup_step', None),
                           setup_origin=getattr(game, 'setup_origin', None),
                           task_source=game.task_source() if hasattr(game, 'task_source') else None,
+                          task_list_via=getattr(game, 'task_list_via', None) if getattr(game, 'task_list_applied', False) else None,
                           has_reactor=bool(getattr(game, 'reactor_sid', None) or getattr(game, 'has_reactor', False)))
 
     # ---- end-of-round feedback ----
 
-    def record_game_feedback(self, game, rating, comment):
-        """Save optional feedback with no names, player ids, room codes or round ids."""
+    def record_game_feedback(self, game, rating, comment, ended_round=None):
+        """Save optional feedback with no names, player ids, room codes or round ids.
+
+        ended_round is the round that ended before Play Again reset the room, when the phone sends late.
+        """
+        outcome = ended_round['outcome'] if ended_round else game.end_state
+        test_mode = ended_round['test_mode'] if ended_round else getattr(game, 'test_mode', False)
         with self.lock:
             previous = self.data['game_feedback']
             self.data['game_feedback'] = (previous + [{
                 'id': str(uuid4()), 'submitted_at': time.time(), 'rating': rating, 'comment': comment,
-                'outcome': game.end_state,
-                'analytics_excluded': bool(getattr(game, 'test_mode', False) or getattr(game, 'synthetic', False)
+                'outcome': outcome, 'after_reset': bool(ended_round),
+                'analytics_excluded': bool(test_mode or getattr(game, 'synthetic', False)
                                            or self.environment != 'production'),
             }])[-500:]
             if not self._save_locked():

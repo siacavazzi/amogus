@@ -11,7 +11,7 @@ describe('RoleReveal', () => {
         render(<RoleReveal title="The game has started" sus cards={hand} onClose={jest.fn()} />);
         expect(screen.queryByTestId('role-cards')).not.toBeInTheDocument();
         peek();
-        expect(screen.getByTestId('role-cards')).toHaveTextContent('Your cards: Fake Task and Emergency Meeting. Tap ENTER VENT to play them.');
+        expect(screen.getByTestId('role-cards')).toHaveTextContent('Your cards: Fake Task and Emergency Meeting. They sit in your hand: tap one to play it.');
     });
 
     it('says nothing about cards to a crewmate', () => {

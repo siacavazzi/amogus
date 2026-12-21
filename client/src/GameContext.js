@@ -3,16 +3,20 @@ import { io } from "socket.io-client";
 import { ENDPOINT } from './ENDPOINT';
 import { AudioHandler } from './AudioHandler';
 import FakeTaskReveal from './components/FakeTaskReveal';
+import { GlitchHost } from './signal/Glitch';
 import { markHasPlayedGame } from './tutorial/tutorialStorage';
-import { parseCards } from './utils/cardCopy';
+import { cardMessage, parseCards } from './utils/cardCopy';
 import { isMobile as isMobileDevice } from 'react-device-detect';
-import { getRoomCodeFromSearch, getEntryMethodFromSearch, clearRoomCodeFromUrl } from './utils/inviteLinks';
+import { getRoomCodeFromSearch, getEntryMethodFromSearch, getLinkTokenFromSearch, clearRoomCodeFromUrl } from './utils/inviteLinks';
 import { createDropTracker, installErrorReporting, sendClientMetric } from './utils/clientMetrics';
 import { readAnonDeviceId } from './utils/anonDeviceId';
 import { translateConflicts, translatedTo, watchForTranslation } from './utils/translateGuard';
 import { getLanguage, t } from './i18n';
 import './i18n/serverMessages';
+import { attachAccountSocket } from './account/accountStore';
 import { createRequestId, emitVolatileWithAck, SOCKET_COMMAND_TIMEOUT_MS } from './utils/socketCommand';
+import { takeCrashReport } from './components/CrashGuard';
+import { isPageHidden, rejoinPayload } from './utils/browserTab';
 
 function anonDeviceAuth() {
     const { id, status } = readAnonDeviceId();
@@ -33,6 +37,12 @@ const isTestTraffic = () => {
 };
 
 const DataContext = createContext();
+
+// The server's answer when this socket no longer holds the player's seat (app.py room_event).
+export function isObsoleteSession(result) {
+    return result?.ok === false
+        && (result.reason === 'obsolete_session' || /^Reconnect before you send/.test(result.error || ''));
+}
 
 // The host's key to a room they are still setting up (they have no player yet), so a
 // dropped connection or a reload can take the setup screen back.
@@ -72,6 +82,12 @@ export default function GameContext({ children }) {
     const [roundId, setRoundId] = useState(null);
     const [lobbyState, setLobbyState] = useState(null);
     const [roomEntryStatus, setRoomEntryStatus] = useState(null);
+    // Another tab of the game took this player's seat (see rejoin on the server). This tab says so
+    // and stops rejoining by itself until the player taps Play here or comes back to it.
+    const [sessionMoved, setSessionMoved] = useState(false);
+    const sessionMovedRef = useRef(false);
+    const reclaimRef = useRef(null);
+    const reclaimSeatRef = useRef(null);
 
     // united states
     const [gameState, setGameState] = useState({}); // <--- USE this PLEASE we need to refactor this shit
@@ -84,6 +100,13 @@ export default function GameContext({ children }) {
     const [audioEnabled, setAudioEnabled] = useState(false);
     const [running, setRunning] = useState(false);
     const [task, setTask] = useState(undefined);
+    // The hand of tasks: { hand: [...], priority, swaps, tasks_done, stolen } (server/assets/task_hand.py)
+    const [handState, setHandState] = useState(null);
+    // Intruders still among the living; null once someone joined mid-round (shown as "?")
+    const [intrudersLeft, setIntrudersLeft] = useState(null);
+    // Bumped when an intruder steals this phone's tasks, so the screen can glitch
+    const [tasksStolenAt, setTasksStolenAt] = useState(0);
+    const [tasksReshuffledAt, setTasksReshuffledAt] = useState(0);
     const [taskCompletionPending, setTaskCompletionPending] = useState(false);
     const [taskCompletionError, setTaskCompletionError] = useState(null);
     const [crewScore, setCrewScore] = useState(0);
@@ -110,6 +133,8 @@ export default function GameContext({ children }) {
     const [resetVotes, setResetVotes] = useState({ current: 0, needed: 0, voters: [] })
     const [fakeTaskReveal, setFakeTaskReveal] = useState(null) // { task, location } when showing fake task animation
     const [intrudersRevealed, setIntrudersRevealed] = useState(null) // { intruder_names, intruder_ids, message } when tasks 100%
+    // Out players only: the round's live feed and who is still in (server/assets/spectator.py)
+    const [spectator, setSpectator] = useState(null)
     const [testMode, setTestMode] = useState(false) // One or two players trying the game
     const [lastStand, setLastStand] = useState(false) // 3-player rounds at 1 intruder vs 1 crew: no meetings
     // Joined mid-round: on the waiting list, dealt in when the room returns to the lobby
@@ -154,6 +179,8 @@ export default function GameContext({ children }) {
         setTaskCompletionPending(false);
         setTaskCompletionError(null);
         setTask(undefined)
+        setHandState(null)
+        setIntrudersLeft(null)
         setRunning(false)
         setCrewScore(0);
         setSusPoints(0);
@@ -176,6 +203,7 @@ export default function GameContext({ children }) {
         setKillCooldown(0)
         setResetVotes({ current: 0, needed: 0, voters: [] })
         setIntrudersRevealed(null)
+        setSpectator(null)
         setTestMode(false)
         setLastStand(false)
         setWaitingForNextRound(false)
@@ -327,6 +355,8 @@ export default function GameContext({ children }) {
         }
         setRunning(!!snapshot.running);
         setTask(snapshot.task || undefined);
+        setHandState(snapshot.hand || null);
+        setIntrudersLeft(snapshot.intruders_left ?? null);
         setCrewScore(snapshot.crew_score ?? 0);
         setTaskGoal(snapshot.task_goal ?? 1);
         setMeetingState(snapshot.meeting || undefined);
@@ -343,6 +373,7 @@ export default function GameContext({ children }) {
             ? (typeof snapshot.intruders_revealed === 'object' ? snapshot.intruders_revealed : true)
             : null);
         setActiveCards(Array.isArray(snapshot.active_cards) ? snapshot.active_cards : []);
+        setSpectator(snapshot.spectator && typeof snapshot.spectator === 'object' ? snapshot.spectator : null);
         setLastStand(!!snapshot.last_stand);
         setWaitingForNextRound(!!snapshot.waiting);
         if (Array.isArray(snapshot.waiting_players)) setWaitingPlayers(snapshot.waiting_players);
@@ -369,6 +400,46 @@ export default function GameContext({ children }) {
             return false;
         });
     }, [applyRoomSnapshot]);
+
+    // Take the seat back for a tap made in this tab, then the tap can be sent again.
+    const reclaimSeat = useCallback(() => {
+        const socket = socketRef.current;
+        const playerId = localStorage.getItem('player_id');
+        if (!socket?.connected || !playerId) return Promise.resolve(false);
+        if (reclaimRef.current) return reclaimRef.current;
+        const attempt = emitVolatileWithAck(socket, 'rejoin', rejoinPayload(playerId, { claim: true }))
+            .then((response) => {
+                if (response?.ok !== true) return false;
+                sessionMovedRef.current = false;
+                setSessionMoved(false);
+                if (response.state) applyRoomSnapshot(response.state);
+                return true;
+            })
+            .catch(() => false)
+            .finally(() => { reclaimRef.current = null; });
+        reclaimRef.current = attempt;
+        return attempt;
+    }, [applyRoomSnapshot]);
+    reclaimSeatRef.current = reclaimSeat;
+
+    /**
+     * Send a player command. If the server says this socket no longer holds the player's seat
+     * (another tab took it, or a reconnect raced the tap), take the seat back and send it once more.
+     */
+    const sendAsPlayer = useCallback((eventName, payload, onResult) => {
+        const socket = socketRef.current;
+        if (!socket) return;
+        socket.emit(eventName, payload, (result) => {
+            if (isObsoleteSession(result)) {
+                reclaimSeat().then((reclaimed) => {
+                    if (reclaimed && socketRef.current) socketRef.current.emit(eventName, payload, onResult);
+                    else if (onResult) onResult(result);
+                });
+                return;
+            }
+            if (onResult) onResult(result);
+        });
+    }, [reclaimSeat]);
 
     const completeTask = useCallback(async (assignment = task) => {
         if (taskCompletionRef.current) return taskCompletionRef.current;
@@ -418,6 +489,8 @@ export default function GameContext({ children }) {
                 try {
                     response = await emitVolatileWithAck(socket, 'complete_task', request, SOCKET_COMMAND_TIMEOUT_MS);
                     commandError = null;
+                    // Another tab held the seat: take it back for this tap and send it again.
+                    if (attempt === 0 && isObsoleteSession(response) && await reclaimSeat()) continue;
                     break;
                 } catch (error) {
                     commandError = error;
@@ -454,7 +527,48 @@ export default function GameContext({ children }) {
             if (taskCompletionRef.current === completion) taskCompletionRef.current = null;
             setTaskCompletionPending(false);
         }
-    }, [connected, playerState, roundId, running, task, requestRoomState, roomCode, applyRoomSnapshot]);
+    }, [connected, playerState, roundId, running, task, requestRoomState, roomCode, applyRoomSnapshot, reclaimSeat]);
+
+    // The intruder puts away the tasks they stole (they also go at the next meeting).
+    const clearStolen = useCallback(async () => {
+        const socket = socketRef.current;
+        const playerId = playerState?.player_id || localStorage.getItem('player_id');
+        if (!socket?.connected) return false;
+        try {
+            const response = await emitVolatileWithAck(socket, 'clear_stolen', { player_id: playerId }, SOCKET_COMMAND_TIMEOUT_MS);
+            return response?.ok === true;
+        } catch (error) {
+            return false;
+        }
+    }, [playerState]);
+
+    const clearTaskCompletionError = useCallback(() => setTaskCompletionError(null), []);
+
+    // Trade one task in the hand for a new one (needs a swap, earned from Priority tasks).
+    const swapTask = useCallback(async (assignment) => {
+        const socket = socketRef.current;
+        const playerId = playerState?.player_id || localStorage.getItem('player_id');
+        if (!socket?.connected || !assignment?.assignment_id) return false;
+        try {
+            const response = await emitVolatileWithAck(socket, 'swap_task', {
+                player_id: playerId, round_id: roundId, assignment_id: assignment.assignment_id,
+            }, SOCKET_COMMAND_TIMEOUT_MS);
+            if (response?.state) applyRoomSnapshot(response.state);
+            return response?.ok === true;
+        } catch (error) {
+            return false;
+        }
+    }, [playerState, roundId, applyRoomSnapshot]);
+
+    // The task this player tapped as the one they're doing (null to let go). Death messages use it.
+    const selectTask = useCallback((assignment) => {
+        const socket = socketRef.current;
+        if (!socket?.connected) return;
+        socket.emit('select_task', {
+            player_id: playerState?.player_id || localStorage.getItem('player_id'),
+            assignment_id: assignment?.assignment_id || null,
+        });
+    }, [playerState]);
 
     // Keep phones awake while a game runs, so a phone in a pocket doesn't lock and miss a
     // meeting. The browser drops the lock whenever the page is hidden, so take it again on return.
@@ -492,7 +606,8 @@ export default function GameContext({ children }) {
                     const savedRoomCode = localStorage.getItem('room_code') || roomVersionRef.current.roomCode;
                     if (playerId && savedRoomCode) {
                         console.log('Refreshing the room after returning to the page...');
-                        socketRef.current.emit('rejoin', { player_id: playerId });
+                        // Coming back to this tab takes the seat back from another tab of the game.
+                        socketRef.current.emit('rejoin', rejoinPayload(playerId));
                         requestRoomState(socketRef.current, savedRoomCode, playerId);
                     } else if (!isMobile && savedRoomCode) {
                         socketRef.current.emit('register_reactor', { room_code: savedRoomCode });
@@ -529,6 +644,8 @@ export default function GameContext({ children }) {
             reconnectionDelay: 2000,
             transports: ['websocket'],
         });
+        // A host who signs in with the room open hands the sign-in to this socket (see account/).
+        attachAccountSocket(socketRef.current);
 
         // Once per page load: tells us how many phones lean on browser translation, and into what.
         const stopTranslateWatch = watchForTranslation(lang => {
@@ -542,6 +659,9 @@ export default function GameContext({ children }) {
         socketRef.current.on('connect', () => {
             dropTracker.clear();
             setConnected(true);
+            // A crash before this page load (see CrashGuard) reports itself now that we have a socket.
+            const crash = takeCrashReport();
+            if (crash) sendClientMetric(socketRef.current, crash);
             // Try to rejoin existing game if we have a player_id
             let playerId = localStorage.getItem('player_id');
             let roomCode = localStorage.getItem('room_code');
@@ -571,11 +691,12 @@ export default function GameContext({ children }) {
                     room_code: inviteRoomCode,
                     player_id: undefined,
                     entry_method: inviteEntryMethod,
+                    link_token: getLinkTokenFromSearch() || undefined,
                 });
+            } else if (playerId && sessionMovedRef.current) {
+                // Another tab has the game. Wait for the player to come back to this one or tap Play here.
             } else if (playerId) {
-                socketRef.current.emit('rejoin', {
-                    player_id: playerId,
-                });
+                socketRef.current.emit('rejoin', rejoinPayload(playerId));
                 requestRoomState(socketRef.current, roomCode || localStorage.getItem('room_code'), playerId);
             } else if (isMobile && roomCode && readHostToken(roomCode)) {
                 // A phone host coming back to a room they were still setting up.
@@ -625,7 +746,14 @@ export default function GameContext({ children }) {
             setRoomOpen(true);
         });
 
+        socketRef.current.on('session_moved', () => {
+            sessionMovedRef.current = true;
+            setSessionMoved(true);
+        });
+
         socketRef.current.on('game_joined', (data) => {
+            sessionMovedRef.current = false;
+            setSessionMoved(false);
             setRoomEntryStatus(null);
             clearRoomCodeFromUrl();
             console.log('Joined game:', data, 'is_creator:', data.is_creator);
@@ -675,11 +803,18 @@ export default function GameContext({ children }) {
         socketRef.current.on('rejoin_failed', (data) => {
             console.log('Rejoin failed:', data);
             const previousRoomCode = localStorage.getItem('room_code');
+            // A phone that left a room in a past visit gets here on page load. Its old room is long gone:
+            // clear it quietly and show the normal start screen (and the welcome back card), not an error.
+            // Only a page that was in the room just now hears that the room went away.
+            const wasInRoom = inRoomRef.current;
+            sessionMovedRef.current = false;
+            setSessionMoved(false);
             // Clear stale session data
             localStorage.removeItem('player_id');
             localStorage.removeItem('room_code');
             sessionStorage.removeItem('is_room_creator');
             resetGameState();
+            if (!wasInRoom) return;
             setRoomEntryStatus({ code: 'session_not_found', room_code: previousRoomCode,
                 message: data.message || t('Your previous session is no longer available. Ask the host for a new invite.') });
         });
@@ -689,6 +824,13 @@ export default function GameContext({ children }) {
             const inviteRoomCode = autoJoinInviteRef.current;
             if (data.scope === 'room_entry') {
                 setRoomEntryStatus({ ...data, room_code: data.room_code || inviteRoomCode });
+                return;
+            }
+            // This socket lost the player's seat. "Reconnect before you send this command" asked for
+            // something the player can't do; take the seat back instead (the command is resent where it can be).
+            if (data.reason === 'obsolete_session') {
+                // Only for the tab in front: a background tab's own refresh must not pull the seat back.
+                if (!sessionMovedRef.current && !isPageHidden()) reclaimSeatRef.current?.();
                 return;
             }
             // Check if this is a "game/room not found" error - clear stale data
@@ -720,6 +862,16 @@ export default function GameContext({ children }) {
             applyRoomSnapshot(data);
         });
 
+        // Only sent to a phone whose player is out (the server never sends it to the living).
+        // A feed line can arrive a moment before the player list that says this phone is out.
+        socketRef.current.on('spectator', (data) => {
+            if (!data || typeof data !== 'object') return;
+            const current = roomVersionRef.current;
+            if (data.room_code && current.roomCode && data.room_code !== current.roomCode) return;
+            if (data.round_id && current.roundId && data.round_id !== current.roundId) return;
+            setSpectator(data);
+        });
+
         socketRef.current.on('waiting_players', (data) => {
             if (!acceptRoomData(data)) return;
             setWaitingPlayers(Array.isArray(data?.players) ? data.players : []);
@@ -739,18 +891,18 @@ export default function GameContext({ children }) {
             }
         });
 
-        socketRef.current.on('disconnect', () => {
+        socketRef.current.on('disconnect', (reason) => {
             dropTracker.noteDisconnect();
             setSelfieAccess(null);
             // Only mark as disconnected, don't clear state
             // Socket.io will auto-reconnect and we'll rejoin with our player_id
             setConnected(false);
-            console.log('Socket disconnected, will attempt to reconnect...');
+            console.log(`Socket disconnected (${reason}), will attempt to reconnect...`);
         });
 
         socketRef.current.on('message', (data) => {
             if(data.player === localStorage.getItem("player_id")) {
-                isMobile && setDialog({ title: t("Message"), body: data.message });
+                isMobile && setDialog({ title: t("Message"), body: data.card ? cardMessage(data) : data.message });
             }
         });
 
@@ -839,6 +991,7 @@ export default function GameContext({ children }) {
             setTaskCreationMode(false);
             setResetVotes({ current: 0, needed: 0, voters: [] });
             setIntrudersRevealed(null);
+            setSpectator(null);
             setTestMode(false);
             setLastStand(false);
             // Anyone who waited out the round is in the lobby now, with everyone else.
@@ -898,6 +1051,25 @@ export default function GameContext({ children }) {
                 setRunning(true)
             }
             setTask(data.task);
+            if (data.hand !== undefined) {
+                setHandState({
+                    hand: data.hand || [],
+                    priority: data.priority || null,
+                    swaps: data.swaps || 0,
+                    tasks_done: data.tasks_done || 0,
+                    stolen: data.stolen || null,
+                    received_at: Date.now(),
+                });
+            }
+        });
+
+        socketRef.current.on('tasks_stolen', (data) => {
+            if (data && !acceptRoomData(data)) return;
+            setTasksStolenAt(Date.now());
+        });
+
+        socketRef.current.on('tasks_reshuffled', () => {
+            setTasksReshuffledAt(Date.now());
         });
 
         // Handle fake task completion - show reveal animation
@@ -977,6 +1149,11 @@ export default function GameContext({ children }) {
                     return typeof item === 'string' ? JSON.parse(item) : item;
                 });
                 setActiveCards(parsedData);
+                // Belt and braces for the locked area: the list of effects is the truth,
+                // so a phone never keeps showing a lock that has ended (or misses a new one).
+                const denial = parsedData.find((card) => card?.action === 'Area Denial'
+                    && card.location && !(typeof card.time_left === 'number' && card.time_left <= 0));
+                setDeniedLocation(denial ? denial.location : undefined);
             } catch (error) {
                 console.error("Failed to parse active cards data:", error);
             }
@@ -1047,6 +1224,7 @@ export default function GameContext({ children }) {
                 return;
             }
             let me;
+            if (data.intruders_left !== undefined) setIntrudersLeft(data.intruders_left);
             if (data.action === "player_list" || data.action === "start_game" || data.action === "rejoin") {
                 if (Array.isArray(data.list)) {
                     // Safely parse each player from a JSON string to an object
@@ -1113,7 +1291,7 @@ export default function GameContext({ children }) {
     }, []);
 
     function handleCallMeeting() {
-        socketRef.current.emit("meeting", {
+        sendAsPlayer("meeting", {
             player_id: playerState?.player_id || playerState?.playerId || localStorage.getItem('player_id'),
             round_id: roundId,
         });
@@ -1148,6 +1326,13 @@ export default function GameContext({ children }) {
         running,
         task,
         setTask,
+        handState,
+        swapTask,
+        clearStolen,
+        selectTask,
+        intrudersLeft,
+        tasksStolenAt,
+        tasksReshuffledAt,
         crewScore,
         showAnimation,
         setShowAnimation,
@@ -1203,12 +1388,18 @@ export default function GameContext({ children }) {
         completeTask,
         taskCompletionPending,
         taskCompletionError,
+        clearTaskCompletionError,
+        sessionMoved,
+        reclaimSeat,
+        sendAsPlayer,
         // Reset votes for play again
         resetVotes,
         // Phone or reactor screen (same ?mobile= override as everywhere else)
         isMobile,
         // Intruder reveal (tasks 100%)
         intrudersRevealed,
+        // Out players' live feed of the round (null for everyone else)
+        spectator,
         // Test game for one or two players
         testMode,
         switchTestRole,
@@ -1237,6 +1428,13 @@ export default function GameContext({ children }) {
         dialog,
         running,
         task,
+        handState,
+        swapTask,
+        clearStolen,
+        selectTask,
+        intrudersLeft,
+        tasksStolenAt,
+        tasksReshuffledAt,
         crewScore,
         showAnimation,
         meetingState,
@@ -1262,10 +1460,15 @@ export default function GameContext({ children }) {
         taskCreationMode,
         resetVotes,
         intrudersRevealed,
+        spectator,
         lastStand,
         completeTask,
         taskCompletionPending,
         taskCompletionError,
+        clearTaskCompletionError,
+        sessionMoved,
+        reclaimSeat,
+        sendAsPlayer,
         testMode,
         switchTestRole,
         waitingForNextRound,
@@ -1279,6 +1482,7 @@ export default function GameContext({ children }) {
         <DataContext.Provider value={contextValue}>
             <AudioHandler />
             {children}
+            <GlitchHost />
             {/* Fake Task Reveal Animation */}
             {fakeTaskReveal && (
                 <FakeTaskReveal

@@ -5,10 +5,13 @@ import os
 import secrets
 import sys
 import copy
+import hashlib
+import json
 import re
 import time
 from functools import wraps
 from uuid import uuid4
+from assets import awards
 from assets.room_protocol import metadata, minimum_tasks, start_error_detail, can_start_test, lobby_state, room_state
 from flask import Flask, request, send_from_directory, abort, has_request_context
 from flask_socketio import SocketIO, emit, join_room, leave_room, close_room
@@ -16,13 +19,19 @@ from flask_cors import CORS
 from assets.game_manager import GameManager
 from assets.stats_tracker import StatsTracker
 from assets.room_codes import ROOM_CODE_ALPHABET, has_unused_letters, clean_room_code
-from assets import client_info
+from assets import client_info, task_hand
 from assets.sonosHandler import SonosController
 from assets.utils import *
 from assets.taskHandler import *
 from assets.task_list_manager import TaskListManager
+from assets.accounts import AccountStore, owner_key
+from assets.player_stats import PlayerStatsStore
+from assets.auth_routes import AuthRoutes
+from assets.game_links import GameLinks, clean_link_token
+from assets.groups import GroupBook, GROUP_VIA
 from assets.selfie_store import SelfieStore
 from assets.version import VERSION, VERSION_INFO
+from assets.spectator import record as record_spectator
 from config import (
     LOCATIONS, VOTE_TIME, VOTE_THRESHOLD, MELTDOWN_TIME, CODE_PERCENT,
     NUMBER_OF_INTRUDERS, AUTO_INTRUDERS, CARD_DRAW_PROBABILITY, STARTING_CARDS, TASK_RATIO,
@@ -35,7 +44,9 @@ logger.info(f"Starting Sus Party {VERSION_INFO['channel']} server version {VERSI
 # Serve React build files
 CLIENT_BUILD_DIR = os.path.join(os.path.dirname(__file__), '..', 'client', 'build')
 
-app = Flask(__name__, static_folder=CLIENT_BUILD_DIR, static_url_path='')
+# Files are served by serve_client below. Flask's own static route would be /<path> too and win,
+# answering 404 for /play and other app pages when the server runs without nginx (local play).
+app = Flask(__name__, static_folder=CLIENT_BUILD_DIR, static_url_path='/_build')
 CORS(app, resources={r"/*": {"origins": '*'}})
 socketio = SocketIO(app, cors_allowed_origins="*")
 
@@ -56,16 +67,117 @@ game_config = {
 # Shared speaker controller (disabled for hosted multi-game mode typically)
 speaker = SonosController(enabled=SONOS_ENABLED, default_volume=SPEAKER_VOLUME, ignore_bedroom_speakers=IGNORE_BEDROOM_SPEAKERS)
 
-# Photos expire independently of room activity, including after a restart.
+# Rooms live in memory, so no photo on disk belongs to anyone after a restart.
 SELFIES_DIR = os.path.join(os.path.dirname(__file__), 'selfies')
 selfie_store = SelfieStore(SELFIES_DIR)
-selfie_store.cleanup_expired()
+selfie_store.delete_all()
 
 # Game manager handles multiple concurrent games
 game_manager = GameManager(socketio, speaker, game_config, selfie_store=selfie_store)
 
 # Task list manager for persistent task lists
 task_list_manager = TaskListManager()
+# What finished games played, so their old invite links can start the next game.
+game_links = GameLinks(os.path.join(os.path.dirname(__file__), 'data', 'game_links.json'))
+# Groups that come back from those links, with their score so far. Counts only, no people.
+group_book = GroupBook(os.path.join(os.path.dirname(__file__), 'data', 'groups.json'))
+
+
+# What a saved game link brings back besides the tasks. Locations come with the task list.
+SAVED_SETTINGS = ('vote_time', 'vote_threshold', 'meeting_quorum', 'late_join_live', 'meltdown_time', 'code_percent',
+                  'num_intruders', 'card_draw_probability', 'starting_cards', 'task_ratio', 'card_deck_preset',
+                  'card_deck_counts')
+
+
+def counts_for_group(game):
+    """Real rounds only: no solo test games, at least 3 players (as in the stats). Automated test
+    rooms keep a score too, so the browser tests can check it; the gameplay log leaves them out."""
+    return not game.test_mode and len(game.players) >= 3
+
+
+def group_room_started(game):
+    """A room's first real round: count it for its group and note in the log whether the group is back."""
+    if getattr(game, '_group_counted', False) or not counts_for_group(game):
+        return
+    game._group_counted = True
+    game.group_return = group_book.room_started(game.group_id)
+    game.group_log = group_book.log_id(game.group_id)
+
+
+def group_round_ended(game):
+    if getattr(game, '_group_counted', False) and not game.test_mode:
+        group_book.round_ended(game.group_id, game.end_state)
+
+
+game_manager.round_end_listeners.append(lambda game: group_round_ended(game))
+
+
+def live_group_room(group, exclude=None):
+    """An open room this group is in right now, so a second friend's old link joins it instead of starting another."""
+    if not group:
+        return None
+    for game in list(game_manager.games.values()):
+        # An open room with someone still in it, or a room in setup for a few minutes (phones wait
+        # there until the host opens it). A room everyone has left is not where the group is.
+        if game.is_open:
+            live = any(player.active for player in game.players)
+        else:
+            # A host who closed the page in setup has left it: the next friend starts a fresh room.
+            live = (time.time() - getattr(game, 'created_at', 0) < 15 * 60
+                    and is_sid_connected_to_room(game.creator_sid, game.room_code))
+        if game.room_code != exclude and game.group_id == group and live:
+            return {'room_code': game.room_code, 'link_token': game.link_token}
+    return None
+
+# Optional host accounts (Google or an email code) so saved lists follow the host to any device.
+# Players never sign in. The socket learns who is signed in from the cookie on its handshake,
+# or from a ticket after signing in on a page that's already connected.
+account_store = AccountStore(os.path.join(os.path.dirname(__file__), 'data'))
+account_by_sid = {}
+# Game stats for signed-in players only (the "My stats" page). A phone that isn't signed in gets
+# nothing recorded; see assets/player_stats.py.
+player_stats = PlayerStatsStore(os.path.join(os.path.dirname(__file__), 'data'))
+game_manager.round_end_listeners.append(player_stats.record_round)
+
+
+def unbind_account_sids(account_id):
+    for sid in [sid for sid, owner in account_by_sid.items() if owner == account_id]:
+        account_by_sid.pop(sid, None)
+    # A deleted account stops collecting stats at once, even in a round that's still going.
+    for game in list(game_manager.games.values()):
+        for player in list(game.players) + list(getattr(game, 'waiting_players', [])):
+            if player.account_id == account_id:
+                player.account_id = None
+                player.stat_tally = {}
+
+
+def link_account(player, sid):
+    """Remember which account (if any) the phone playing as this player is signed in to."""
+    if player is None:
+        return
+    account_id = account_by_sid.get(sid)
+    if account_id != player.account_id:
+        player.stat_tally = {}
+    player.account_id = account_id
+
+
+auth_routes = AuthRoutes(app, account_store, task_list_manager, channel=VERSION_INFO.get('channel', 'prod'),
+                         on_account_deleted=unbind_account_sids, player_stats=player_stats)
+
+
+def list_owner(data, key='player_id'):
+    """Who owns task lists for this socket: the signed-in account, else the browser's device_id.
+
+    A signed-in socket ignores the id the browser sends, so the server, not the page, decides
+    whose lists these are. Signed-out browsers keep working with their device_id as before.
+    """
+    account_id = account_by_sid.get(request.sid)
+    if account_id:
+        return owner_key(account_id)
+    value = data.get(key) if isinstance(data, dict) else None
+    if not isinstance(value, str) or not value or value.startswith('acct:') or len(value) > 80:
+        return None
+    return value
 
 client_metrics_by_sid = {}
 # What the phone said about its last dropped connection, kept for the rejoin that follows.
@@ -265,8 +377,8 @@ def record_reconnect(game, player):
 def command_error(message, game=None, player=None, reason='condition_not_met'):
     record_usage('command_rejected', game, player.player_id if player else None,
                  command=(getattr(request, 'event', {}) or {}).get('message'), reason=reason)
-    emit('error', {'message': message})
-    result = {'ok': False, 'error': message}
+    emit('error', {'message': message, 'reason': reason})
+    result = {'ok': False, 'error': message, 'reason': reason}
     if game and (player or game.is_reactor(request.sid) or game.creator_sid == request.sid):
         result['state'] = room_state(game, player, request.sid)
     return result
@@ -279,7 +391,7 @@ def room_not_found_message(room_code):
     return message
 
 
-ENTRY_METHODS = {'qr', 'share_link', 'invite_link', 'typed', 'host_return'}
+ENTRY_METHODS = {'qr', 'share_link', 'invite_link', 'saved_link', 'typed', 'host_return'}
 
 
 def entry_details(data, room_code):
@@ -298,6 +410,38 @@ def entry_details(data, room_code):
 def waiting_room(room_code):
     """The socket.io room for phones that tried a code before the host opened it."""
     return f'waiting-to-open:{room_code}'
+
+
+LINK_ENTRY_METHODS = {'qr', 'share_link', 'invite_link', 'saved_link'}
+
+
+def saved_game_for_link(token):
+    """The list an old invite link brings back: made on first use, then reused."""
+    entry = game_links.lookup(token)
+    if not entry:
+        return None
+    code = entry.get('list_code')
+    if not code or not task_list_manager.get_task_list(code):
+        played = time.gmtime(entry['played_at'])
+        name = f"Game from {time.strftime('%b', played)} {played.tm_mday}"
+        code = task_list_manager.create_task_list('saved_game', name, entry['tasks'], entry['locations'],
+                                                  source_template='saved_game')
+        if not code:
+            return None
+        game_links.set_list_code(token, code)
+    return {'code': code, 'played_at': entry['played_at'], 'task_count': len(entry['tasks'])}
+
+
+def game_ended_error(room_code, token, details):
+    """A link to a game that is over. With its token it offers that game's tasks for a new room,
+    the group's score so far, and the group's room if a friend already started the next game."""
+    saved = saved_game_for_link(token) if token else None
+    group = game_links.group_of(token) if saved else None
+    live = live_group_room(group, exclude=room_code if token else None)
+    room_entry_error('game_ended', room_code, 'This game has ended. Start a new one.',
+                     {**details, 'saved_game': bool(saved), 'group_room_live': bool(live)},
+                     extra={'saved_game': saved, 'group_link': token if saved else None,
+                            'group_recap': group_book.recap(group) if group else None, 'group_room': live})
 
 
 def room_entry_error(code, room_code, message, details=None, extra=None):
@@ -453,13 +597,52 @@ def health_check():
     # rounds to finish before it restarts the server and drops them.
     in_use = [game for game in list(game_manager.games.values())
               if not getattr(game, 'synthetic', False) and any(player.active for player in game.players)]
+    # A round that has ended (win screen) keeps game_running on until Play Again or a reset,
+    # so it is not counted: restarting then costs that group nothing.
+    live = [game for game in in_use if round_in_progress(game)]
     return {
         'status': 'healthy',
         'games': len(game_manager.games),
         'rooms_in_use': len(in_use),
-        'rounds_running': sum(1 for game in in_use if game.game_running),
+        'rounds_running': len(live),
+        # What each live round is doing, so a waiting deploy can say what holds it.
+        # No room codes: this page is public and a code lets anyone into the room.
+        'live_rounds': [round_summary(game) for game in live],
         'version': VERSION,
     }, 200
+
+
+def round_in_progress(game):
+    return bool(game.game_running) and not game.end_state
+
+
+def round_summary(game):
+    meltdown = game.active_meltdown
+    if game.meeting:
+        state = 'meeting'
+    elif meltdown and getattr(meltdown, 'meltdown_active', False):
+        state = 'meltdown'
+    else:
+        state = 'tasks'
+    started = getattr(game, 'round_started_at', None)
+    return {
+        'state': state,
+        'players_connected': sum(1 for player in game.players if player.active),
+        'minutes_in': round((time.time() - started) / 60) if started else None,
+    }
+
+
+@app.route('/api/group', methods=['POST'])
+def group_summary():
+    """The welcome back card's look-up: the group's score so far and a room it's playing in now.
+    Only counts come back. The token is the group's own secret from its link, so it comes in the
+    body: a query string would land in the web server's access log next to the IP address."""
+    body = request.get_json(silent=True)
+    token = clean_link_token(body.get('g') if isinstance(body, dict) else None)
+    group = game_links.group_of(token) if token else None
+    if not group:
+        return {'recap': None, 'room': None}, 200, {'Cache-Control': 'no-store'}
+    return {'recap': group_book.recap(group), 'room': live_group_room(group)}, 200, {'Cache-Control': 'no-store'}
 
 
 @app.route('/api/version')
@@ -473,10 +656,16 @@ def version_info():
 @app.route('/<path:path>')
 def serve_client(path):
     """Serve the React client application."""
-    # If file exists, Flask's static_folder will serve it
-    # Otherwise serve index.html for React routing
+    # An unknown or wrong-method API address stays a 404, never the app's page.
+    if path == 'api' or path.startswith('api/'):
+        abort(404)
+    # A real file, then a prerendered page (build/play/index.html), else the React shell,
+    # the same order as nginx's try_files.
     if path and os.path.isfile(os.path.join(CLIENT_BUILD_DIR, path)):
         return app.send_static_file(path)
+    page = os.path.join(path.strip('/'), 'index.html') if path.strip('/') else ''
+    if page and os.path.isfile(os.path.join(CLIENT_BUILD_DIR, page)):
+        return app.send_static_file(page)
     return app.send_static_file('index.html')
 
 
@@ -485,21 +674,67 @@ def serve_client(path):
 @socketio.on('create_game')
 def handle_create_game(data=None):
     """Create a new game room and return the room code."""
+    create_room(data if isinstance(data, dict) else {})
+
+
+def create_room(data, group_via=None):
+    """A new room with this socket as its host. From a group's link it joins that group and starts
+    with the settings that game was played with (the host can still change them)."""
     sid = request.sid
-    acquisition = data.get('acquisition') if isinstance(data, dict) else None
+    acquisition = data.get('acquisition')
     room_code, game = game_manager.create_game(sid, acquisition, synthetic=sid in synthetic_sids)
     game.creator_sid = sid  # Track room creator
     game.host_token = secrets.token_urlsafe(16)
     # "Use this pack" on the task generator creates the room with the pack already loaded.
     game.last_setup_step = 'created'
-    game.setup_origin = 'generator' if isinstance(data, dict) and data.get('setup') == 'generated' else 'play_page'
-    record_usage('host_entered', game, flush=True, setup_origin=game.setup_origin,
+    game.setup_origin = 'generator' if data.get('setup') == 'generated' else 'play_page'
+    # Started from a group's link (an old invite, a saved game link, the welcome back card): same group.
+    group = game_links.group_of(data.get('group_link'))
+    if group:
+        game.group_id = group
+        via = group_via or data.get('group_via')
+        game.group_via = via if via in GROUP_VIA else 'saved_link'
+        apply_saved_settings(game, data.get('group_link'))
+    record_usage('host_entered', game, flush=True, setup_origin=game.setup_origin, group_via=game.group_via,
                  **StatsTracker.normalize_visit(acquisition))
     join_room(room_code)
-    
+
     logger.info(f"Game created with room code: {room_code}")
     emit('game_created', {'room_code': room_code, 'is_creator': True, 'host_token': game.host_token})
     emit('game_config', game.get_config())
+    return game
+
+
+def apply_saved_settings(game, token):
+    """The settings the linked game last played with, so "Save this game" brings back the whole game."""
+    entry = game_links.lookup(token) or {}
+    settings = {key: value for key, value in (entry.get('settings') or {}).items() if key in SAVED_SETTINGS}
+    if not settings:
+        return
+    try:
+        game.update_config(settings)
+    except (TypeError, ValueError):
+        logger.warning('Saved settings could not be applied to a new room')
+
+
+@socketio.on('open_saved_game')
+def handle_open_saved_game(data=None):
+    """A "Save this game" link opened: join the group's room if it is on now, else (with create)
+    open a new room with this phone as host. One step on the server, so two friends tapping the
+    link at once land in the same room instead of starting two."""
+    data = data if isinstance(data, dict) else {}
+    if game_manager.get_game_by_sid(request.sid)[0]:
+        # This page already got back into a room (its saved session): leave it there.
+        return {'action': 'busy'}
+    group = game_links.group_of(data.get('group_link'))
+    live = live_group_room(group)
+    if live:
+        return {'action': 'join', **live}
+    if data.get('create') is not True:
+        return {'action': 'none'}
+    via = data.get('group_via') if data.get('group_via') in GROUP_VIA else 'saved_link'
+    create_room(data, group_via=via)
+    return {'action': 'created'}
 
 
 @socketio.on('get_game_config')
@@ -581,7 +816,9 @@ def handle_open_room(data):
         record_usage('room_opened', game, flush=True,
                      setup_seconds=round(max(0, time.monotonic() - game.lobby_started_monotonic), 3))
         # "Create Tasks with Group" opens with no list: everyone writes the tasks, as promised.
-        if not game.task_list_applied and not game.collaborative_tasks:
+        # A host with no saved lists of their own also starts with everyone adding tasks.
+        # Either way the host can turn it off in the lobby.
+        if (not game.task_list_applied and not game.collaborative_tasks) or data.get('group_tasks') is True:
             game.collaborative_mode = True
     game.is_open = True
     logger.info(f"Room {room_code} is now open for players")
@@ -600,11 +837,18 @@ def handle_join_game(data):
     room_code = game_manager.resolve_room_code(data.get('room_code'))
     player_id = data.get('player_id')  # Optional: for reconnecting players
     details = entry_details(data, room_code)
-    
+    link_token = clean_link_token(data.get('link_token'))
+
     game = game_manager.get_game(room_code)
+    if link_token and game and link_token != game.link_token:
+        # The code was reused by another group since this link was sent: never join strangers.
+        game = None
     if not game:
-        room_entry_error('room_not_found', room_code, room_not_found_message(room_code), details)
         logger.warning(f"Join attempt for non-existent room: {room_code}")
+        if link_token or details['entry_method'] in LINK_ENTRY_METHODS:
+            game_ended_error(room_code, link_token, details)
+        else:
+            room_entry_error('room_not_found', room_code, room_not_found_message(room_code), details)
         return
     
     # The host coming back to setup (a dropped connection or a reload) before they have a player.
@@ -758,7 +1002,12 @@ def handle_register_reactor(data):
 # ============ PHONE-SIDE METRICS ============
 
 SETUP_STEPS = {'tasklist', 'settings'}
-END_SCREEN_ACTIONS = {'host_your_own', 'play_again', 'feedback_open', 'feedback_sent', 'how_to_play'}
+END_SCREEN_ACTIONS = {'host_your_own', 'play_again', 'feedback_shown', 'feedback_open', 'feedback_sent',
+                      'feedback_later', 'feedback_snoozed', 'feedback_abandoned', 'feedback_kept_open', 'how_to_play',
+                      'save_game_shared', 'save_game_copied', 'install_shown', 'install_added', 'install_dismissed'}
+IN_APP_ACTIONS = {'shown', 'already_dismissed', 'open_browser', 'copy_link', 'keep_playing'}
+IN_APP_APPS = {'wechat', 'messenger', 'instagram', 'facebook', 'threads', 'tiktok', 'snapchat', 'reddit',
+               'twitter', 'linkedin', 'pinterest', 'line', 'google_app', 'webview'}
 CLIENT_METRICS_PER_SOCKET = 60
 
 
@@ -788,7 +1037,14 @@ def handle_client_metric(data=None):
         record_usage('client_error', game, error_type=clean_label(data.get('error_type'), 40) or 'unknown',
                      screen=clean_label(data.get('screen'), 60), where=clean_label(data.get('where'), 80),
                      client_version=clean_label(data.get('client_version'), 40),
-                     unhandled_rejection=data.get('unhandled_rejection') is True)
+                     unhandled_rejection=data.get('unhandled_rejection') is True,
+                     # Set when the crash guard caught a render error: it reloaded once, or showed its screen.
+                     recovery=data.get('recovery') if data.get('recovery') in ('reload', 'crash_screen') else None)
+    elif kind == 'in_app_browser' and data.get('action') in IN_APP_ACTIONS:
+        # The phone opened the game inside Facebook, Reddit, X...: the pop-up asks to move to a real browser.
+        record_usage('in_app_browser', game, action=data['action'],
+                     app=data.get('app') if data.get('app') in IN_APP_APPS else 'unknown',
+                     os=data.get('os') if data.get('os') in ('ios', 'android', 'other') else 'unknown')
     elif kind == 'page_translated':
         # A browser translator rewrote this phone's page; later events from it carry the language.
         lang = clean_label(data.get('lang'), 12, r'[A-Za-z-]+') or 'unknown'
@@ -824,6 +1080,9 @@ def handle_connect(auth=None):
     last_drop = clean_last_drop(auth.get('last_drop') if isinstance(auth, dict) else None)
     if last_drop:
         last_drop_by_sid[request.sid] = last_drop
+    account = auth_routes.account_from_cookie_header(request.cookies)
+    if account:
+        account_by_sid[request.sid] = account['id']
     record_usage('connection_opened', **({'last_drop': last_drop} if last_drop else {}))
     logger.info(f'Client connected: {request.sid}')
     # Don't auto-join any room on connect - client must create or join
@@ -852,9 +1111,30 @@ def handleRejoin(data):
         emit('rejoin_failed', {'message': 'Your previous session is no longer available. Ask the host for a new invite.'})
         return
     
+    # Scanning the QR code again or tapping the invite twice opens a second tab with the same saved
+    # player. The seat follows the tab the player is looking at: a tab that rejoins from the background
+    # (its socket came back while hidden) does not take a seat that another tab is using, and a tab
+    # that loses the seat is told, so it can say "open in another tab" instead of refusing every tap.
+    # On prod one player's seat moved between 9 connections and their taps were refused for 23 min.
+    tab_id = clean_label(data.get('tab_id'), 40, r'[A-Za-z0-9-]+')
+    previous_sid = player.sid
+    seat_in_use = bool(previous_sid and previous_sid != request.sid and player.active
+                       and is_sid_connected_to_room(previous_sid, room_code))
+    other_tab = seat_in_use and not (tab_id and tab_id == getattr(player, 'tab_id', None))
+    if other_tab and data.get('hidden') is True:
+        record_usage('reconnect_deferred', game, player.player_id, reason='open_elsewhere')
+        emit('session_moved', {'room_code': room_code})
+        return {'ok': False, 'error': 'This game is open in another tab.', 'reason': 'open_elsewhere'}
+
     logger.info(f"Player {player_id} rejoining room {room_code}, creator_player_id={game.creator_player_id}")
     record_reconnect(game, player)
     player.reconnect(request.sid)
+    player.tab_id = tab_id
+    if other_tab and not game.is_reactor(previous_sid):
+        socketio.emit('session_moved', {'room_code': room_code}, to=previous_sid)
+        leave_room(room_code, sid=previous_sid)
+        game_manager.unregister_sid(previous_sid)
+    link_account(player, request.sid)
     game_manager.update_sid(player_id, request.sid)
     join_room(room_code)
 
@@ -923,9 +1203,9 @@ def handleRejoin(data):
             emit("meltdown_code", player.meltdown_code, to=player.sid)
             logger.debug(f"Sent meltdown code to player {player.player_id}")
         
-        if player.get_task():
+        if player.get_task() or player.stolen:
             logger.info("Sending task to player")
-            emit("task", {**metadata(game), "task": player.get_task()}, to=player.sid)
+            task_hand.emit_hand(game, player)
 
     emit('room_state', room_state(game, player, request.sid))
     return {'ok': True, 'state': room_state(game, player, request.sid)}
@@ -952,6 +1232,7 @@ def handle_disconnect(reason=None):
     metric_counts_by_sid.pop(sid, None)
     client_metrics_by_sid.pop(sid, None)
     selfie_tokens_by_sid.pop(sid, None)
+    account_by_sid.pop(sid, None)
     game_manager.unregister_sid(sid)
     if game:
         game.drop_reactor(sid)
@@ -1097,6 +1378,8 @@ def handle_join(data):
         if player:
             record_reconnect(game, player)
             player.reconnect(sid)
+            player.tab_id = clean_label(data.get('tab_id'), 40, r'[A-Za-z0-9-]+')
+            link_account(player, sid)
             player.username = unique_name(game, username, player)
             game_manager.update_sid(player_id, sid)
             join_room(existing_room)
@@ -1141,6 +1424,8 @@ def handle_join(data):
         return
 
     player = game.addPlayer(sid, unique_name(game, username), selfie_filename, pic=pic)
+    player.tab_id = clean_label(data.get('tab_id'), 40, r'[A-Za-z0-9-]+')
+    link_account(player, sid)
     game_manager.register_player(player.player_id, room_code, sid)
     join_room(room_code)
     
@@ -1186,6 +1471,7 @@ def player_game_joins_when(player):
 def join_waiting_list(game, room_code, sid, username, selfie_filename, pic):
     """A phone that arrived mid-round: on the waiting list now, dealt in at the next round."""
     player = game.add_waiting_player(sid, unique_name(game, username), selfie_filename, pic=pic)
+    link_account(player, sid)
     game_manager.register_player(player.player_id, room_code, sid)
     join_room(room_code)
     record_usage('player_joined', game, player.player_id, is_creator=False, waiting_for_next_round=True,
@@ -1214,6 +1500,26 @@ def admit_waiting_list(game, room_code):
 
 
 FEEDBACK_RATINGS = {'fun', 'okay', 'needs_work'}
+# A phone may still be writing when the group's Play Again sends the room back to the lobby.
+FEEDBACK_AFTER_RESET_SECONDS = 15 * 60
+
+
+def feedback_rejected(game, reason, error):
+    # The reason label only: never the rating or the comment.
+    record_usage('feedback_rejected', game, reason=reason)
+    return {'ok': False, 'error': error}
+
+
+def feedback_round(game, round_id):
+    """(submitters, ended_round) for the round this feedback is about, or None if it can't take feedback now."""
+    if game.end_state and round_id == game.round_id:
+        return game.feedback_submitters, None
+    ended = game.last_ended_round
+    # The room was reset after the round ended; accept it until the next round ends or 15 minutes pass.
+    if (ended and not game.end_state and round_id == ended['round_id']
+            and time.monotonic() - ended['reset_at'] <= FEEDBACK_AFTER_RESET_SECONDS):
+        return ended['feedback_submitters'], ended
+    return None
 
 
 @socketio.on('submit_feedback')
@@ -1223,28 +1529,31 @@ def handle_game_feedback(data=None):
     data = data if isinstance(data, dict) else {}
     game, _ = game_manager.get_game_by_sid(request.sid)
     if not game:
-        return {'ok': False, 'error': 'Rejoin the room before you send feedback.'}
+        return feedback_rejected(None, 'no_room', 'Rejoin the room before you send feedback.')
     player = game.getPlayerBySid(request.sid)
     if not ((player and player.active) or request.sid == game.creator_sid):
-        return {'ok': False, 'error': 'Only players in this game can send feedback.'}
-    if not game.end_state or data.get('round_id') != game.round_id:
-        return {'ok': False, 'error': 'Give feedback after this round ends.'}
+        return feedback_rejected(game, 'not_player', 'Only players in this game can send feedback.')
+    target = feedback_round(game, data.get('round_id'))
+    if target is None:
+        return feedback_rejected(game, 'wrong_round', 'Give feedback after this round ends.')
+    submitters, ended_round = target
     rating = data.get('rating')
     comment = data.get('comment', '')
     if rating is not None and (not isinstance(rating, str) or rating not in FEEDBACK_RATINGS):
-        return {'ok': False, 'error': 'Choose one of the available ratings.'}
+        return feedback_rejected(game, 'invalid', 'Choose one of the available ratings.')
     if not isinstance(comment, str) or len(comment) > 1000:
-        return {'ok': False, 'error': 'Keep the comment within 1,000 characters.'}
+        return feedback_rejected(game, 'invalid', 'Keep the comment within 1,000 characters.')
     comment = comment.strip()
     if rating is None and not comment:
-        return {'ok': False, 'error': 'Add a rating or a comment.'}
+        return feedback_rejected(game, 'invalid', 'Add a rating or a comment.')
     submitter = player.player_id if player else 'host'
-    if submitter in game.feedback_submitters:
+    if submitter in submitters:
         return {'ok': True}
-    if not game_manager.stats_tracker.record_game_feedback(game, rating, comment):
-        return {'ok': False, 'error': 'Feedback did not save. Try again.'}
-    game.feedback_submitters.add(submitter)
-    # Nothing here goes to the gameplay event log: it carries room codes, and feedback stays anonymous.
+    if not game_manager.stats_tracker.record_game_feedback(game, rating, comment, ended_round=ended_round):
+        return feedback_rejected(game, 'save_failed', 'Feedback did not save. Try again.')
+    submitters.add(submitter)
+    # The gameplay log carries room codes, so it only learns that feedback was saved: never the rating or text.
+    record_usage('feedback_saved', game, after_reset=bool(ended_round))
     return {'ok': True}
 
 
@@ -1271,9 +1580,18 @@ def start_room(game, test_mode=False):
     game.task_creation_mode = False
     game.card_deck = CardDeck(game.locations, game.socket, game)
     game.game_running = True
+    game.play_started_monotonic = time.monotonic()
     game.test_mode = test_mode
     game.assignRoles()
+    for player in game.players:
+        player.stat_tally = {}
+    awards.reset_round(game)
+    group_room_started(game)
     game_manager.stats_tracker.record_game_started(game)
+    if not test_mode:
+        config = game.get_config()
+        game_links.remember(game.link_token, game.collaborative_tasks, game.locations, len(game.players),
+                            group=game.group_id, settings={key: config[key] for key in SAVED_SETTINGS})
     record_usage('round_host_started', game, game.creator_player_id, test_mode=test_mode)
     for player in game.players:
         if not player.sus:
@@ -1287,7 +1605,8 @@ def start_room(game, test_mode=False):
         if player.sid:
             socketio.emit('room_state', room_state(game, player, player.sid), to=player.sid)
             if player.task:
-                socketio.emit('task', {**metadata(game), 'task': player.task}, to=player.sid)
+                task_hand.emit_hand(game, player)
+    task_hand.start_priority_clock(game)
     game.speaker.play_sound('theme')
     return {'ok': True}
 
@@ -1313,7 +1632,7 @@ def handle_test_switch_role(data):
     sendPlayerList(game, game.room_code)
     socketio.emit('room_state', room_state(game, player, player.sid), to=player.sid)
     if player.task:
-        socketio.emit('task', {**metadata(game), 'task': player.task}, to=player.sid)
+        task_hand.emit_hand(game, player)
     return {'ok': True, 'sus': player.sus}
 
 
@@ -1536,43 +1855,120 @@ def handleTaskComplete(data):
         return command_error('This player cannot complete a task now.', game, player, reason='inactive_task_player')
     if game.meeting or game.active_hack > 0 or game.active_meltdown:
         return command_error('Wait until the current event ends before you complete the task.', game, player, reason='task_blocked_by_event')
-    if not player.task or player.task.get('assignment_id') != assignment_id:
-        return command_error('This task already changed. Use the current task.', game, player, reason='stale_assignment')
-    is_fake = bool(player.task.get('is_fake'))
-    if is_fake:
-        game.stats['fake_tasks_completed'].append({'player_name': player.username, 'task_text': player.task.get('task', '')})
-        emit('fake_task_completed', {**metadata(game), 'task': player.task.get('task'), 'location': player.task.get('location')})
-    else:
-        previous = game.crew_score / game.taskGoal * 100 if game.taskGoal else 0
-        game.crew_score += 1
-        game.stats['tasks_completed'] += 1
-        game.emit_to_room('crew_score', {'score': game.crew_score})
-        percentage = game.crew_score / game.taskGoal * 100 if game.taskGoal else 0
-        for threshold in (20, 50, 80, 95):
-            if previous < threshold <= percentage:
-                game.speaker.play_sound(f'{threshold}_percent_tasks')
-                break
-        if percentage >= 100 and not game.intruders_revealed:
-            game.on_tasks_complete(player)
-            if game.meeting and game.meeting.trigger == 'tasks_complete':
-                record_usage('meeting_started', game, game.meeting.player_who_started_it.player_id, trigger='tasks_complete')
-    finished_task = player.task
-    assigned_at = getattr(player, 'task_assigned_monotonic', None)
-    task_seconds = round(time.monotonic() - assigned_at, 1) if assigned_at is not None else None
-    if task_seconds is not None and not is_fake:
-        game.task_seconds.append(task_seconds)
-    queued_task = player.fake_task
-    player.fake_task = None
-    game.assign_task(player, queued_task)
-    emit('task', {**metadata(game), 'task': player.task})
+    with game.state_lock:
+        where, index = player.find_assignment(assignment_id)
+        if not where:
+            return command_error('This task already changed. Use the current task.', game, player, reason='stale_assignment')
+        finished_task = player.priority if where == 'priority' else player.hand[index]
+        if game.denied_location and (finished_task.get('location') or '').lower() == game.denied_location.lower():
+            return command_error('That area is blocked right now. Do another task.', game, player, reason='area_blocked')
+        is_fake = bool(finished_task.get('is_fake'))
+        is_priority = where == 'priority'
+        if is_fake:
+            game.stats['fake_tasks_completed'].append({'player_name': player.username, 'task_text': finished_task.get('task', '')})
+            awards.note_prank_done(game, player, finished_task.get('task', ''))
+            emit('fake_task_completed', {**metadata(game), 'task': finished_task.get('task'), 'location': finished_task.get('location')})
+        else:
+            previous = game.crew_score / game.taskGoal * 100 if game.taskGoal else 0
+            game.crew_score += 1
+            game.stats['tasks_completed'] += 1
+            player.round_tasks_done += 1
+            player.count_stat('tasks')
+            if is_priority:
+                player.swaps += 1
+                game.stats['priority_tasks_completed'] = game.stats.get('priority_tasks_completed', 0) + 1
+            game.emit_to_room('crew_score', {'score': game.crew_score})
+            percentage = game.crew_score / game.taskGoal * 100 if game.taskGoal else 0
+            for threshold in (20, 50, 80, 95):
+                if previous < threshold <= percentage:
+                    game.speaker.play_sound(f'{threshold}_percent_tasks')
+                    break
+            if percentage >= 100 and not game.intruders_revealed:
+                game.on_tasks_complete(player)
+                if game.meeting and game.meeting.trigger == 'tasks_complete':
+                    record_usage('meeting_started', game, game.meeting.player_who_started_it.player_id, trigger='tasks_complete')
+        player.last_task_location = finished_task.get('location')
+        assigned_at = finished_task.get('assigned_monotonic')
+        task_seconds = round(time.monotonic() - assigned_at, 1) if assigned_at is not None else None
+        if task_seconds is not None and not is_fake:
+            game.task_seconds.append(task_seconds)
+        record_spectator(game, 'fake_done' if is_fake else 'task', player,
+                         location=finished_task.get('location'))
+        if player.selected_assignment == assignment_id:
+            player.selected_assignment = None
+        if is_priority:
+            task_hand.end_priority(player, game, finished=True)
+        else:
+            task_hand.replace_in_hand(game, player, index)
+        game.revision += 1
+        task_hand.emit_hand(game, player)
     response = {'ok': True, 'request_id': request_id, 'state': room_state(game, player, request.sid)}
     game.command_results[key] = {'assignment_id': assignment_id, 'response': copy.deepcopy(response)}
     while len(game.command_results) > 256:
         game.command_results.popitem(last=False)
-    record_usage('task_completed', game, player.player_id, is_fake=is_fake, crew_score=game.crew_score,
+    record_usage('task_completed', game, player.player_id, is_fake=is_fake, is_priority=is_priority, crew_score=game.crew_score,
                  task_goal=game.taskGoal, task_seconds=task_seconds,
                  task_key=StatsTracker.task_key(finished_task), round_seconds=game.round_seconds())
     return response
+
+
+@socketio.on("swap_task")
+@room_event()
+def handleSwapTask(data):
+    """Trade one task in your hand for a new one. Swaps are earned by finishing Priority tasks."""
+    game, player, room = get_game_and_player(data.get('player_id'))
+    if not game or not player:
+        return command_error('Game session not found.')
+    if data.get('round_id') != game.round_id:
+        return command_error('This command belongs to an earlier round.', game, player, reason='stale_round')
+    with game.state_lock:
+        if not game.game_running or game.end_state or not player.alive or player.sus:
+            return command_error('This player cannot swap a task now.', game, player, reason='inactive_task_player')
+        if game.meeting or game.active_hack > 0 or game.active_meltdown:
+            return command_error('Wait until the current event ends before you swap.', game, player, reason='task_blocked_by_event')
+        if player.swaps <= 0:
+            return command_error('You have no swaps. Finish a Priority task to earn one.', game, player, reason='no_swaps')
+        where, index = player.find_assignment(data.get('assignment_id'))
+        if where != 'hand':
+            return command_error('This task already changed. Use the current task.', game, player, reason='stale_assignment')
+        if not task_hand.replace_in_hand(game, player, index):
+            return command_error('No other task to swap in right now.', game, player, reason='no_tasks')
+        player.swaps -= 1
+        task_hand.count(game, 'swaps_used')
+        game.revision += 1
+        task_hand.emit_hand(game, player)
+        record_usage('task_swapped', game, player.player_id, round_seconds=game.round_seconds())
+        return {'ok': True, 'state': room_state(game, player, request.sid)}
+
+
+@socketio.on("select_task")
+@room_event()
+def handleSelectTask(data):
+    """The task a player tapped as the one they're doing (None to let go)."""
+    game, player, room = get_game_and_player(data.get('player_id'))
+    if not game or not player:
+        return
+    with game.state_lock:
+        assignment_id = data.get('assignment_id')
+        if assignment_id is None:
+            player.selected_assignment = None
+        elif player.find_assignment(assignment_id)[0]:
+            player.selected_assignment = assignment_id
+
+
+@socketio.on("clear_stolen")
+@room_event()
+def handleClearStolen(data):
+    """An intruder puts away the tasks they stole (they also go at the next meeting)."""
+    game, player, room = get_game_and_player(data.get('player_id'))
+    if not game or not player:
+        return command_error('Game session not found.')
+    with game.state_lock:
+        if player.stolen:
+            player.stolen = None
+            game.revision += 1
+            task_hand.emit_hand(game, player)
+        return {'ok': True}
 
 
 # ============ CARD HANDLING ============
@@ -1593,9 +1989,12 @@ def playCard(data):
         extra_data = data.get('extra_data')
         had_meeting, had_meltdown = bool(game.meeting), bool(game.active_meltdown)
         accepted = card.play_card(player, extra_data)
+        if accepted:
+            player.count_stat('cards')
         record_usage('card_played' if accepted else 'card_rejected', game, player_id,
                      card_action=card.action, **({} if accepted else {'reason': 'effect_unavailable'}))
         if not had_meeting and game.meeting:
+            player.count_stat('meetings')
             record_usage('meeting_started', game, player_id, trigger='card')
         if not had_meltdown and game.active_meltdown:
             record_usage('meltdown_started', game, player_id, trigger='card')
@@ -1629,6 +2028,7 @@ def handleMeeting(data):
         return {'ok': True, 'meeting_id': game.meeting.id}
     if not game or not game.start_meeting(player):
         return command_error('A meeting cannot start now.')
+    player.count_stat('meetings')
     record_usage('meeting_started', game, player.player_id)
     return {'ok': True}
 
@@ -1793,6 +2193,10 @@ def handleDeath(data):
     game, player = current_phase_player(data)
     if not game:
         return command_error('This death report belongs to an inactive player or round.')
+    # Intruders can't be killed. In prod room TREM (2026-11-03) an intruder tapped the meeting
+    # screen's death button by mistake and handed the crew the round, so a stale phone can't either.
+    if player.sus:
+        return command_error("Intruders can't be killed.")
     meeting_id = data.get('meeting_id')
     if meeting_id and (not game.meeting or game.meeting.id != meeting_id):
         return command_error('This death report belongs to an earlier meeting.')
@@ -1804,10 +2208,33 @@ def handleDeath(data):
 
 # ============ TASK LIST MANAGEMENT ============
 
+@socketio.on('bind_account')
+def handle_bind_account(data):
+    """Sign in the socket that's already open, with a ticket from POST /api/account/ticket."""
+    account_id = account_store.redeem_ticket(data.get('ticket') if isinstance(data, dict) else None)
+    if not account_id or not account_store.get(account_id):
+        return {'ok': False}
+    account_by_sid[request.sid] = account_id
+    game, _ = game_manager.get_game_by_sid(request.sid)
+    if game:
+        link_account(game.getPlayerBySid(request.sid), request.sid)
+    return {'ok': True}
+
+
+@socketio.on('unbind_account')
+def handle_unbind_account(data=None):
+    """After signing out: this socket goes back to the browser's own lists."""
+    account_by_sid.pop(request.sid, None)
+    game, _ = game_manager.get_game_by_sid(request.sid)
+    if game:
+        link_account(game.getPlayerBySid(request.sid), request.sid)
+    return {'ok': True}
+
+
 @socketio.on('get_my_task_lists')
 def handle_get_my_task_lists(data):
     """Get all task lists created by the current player."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     if not player_id:
         emit('error', {'message': 'Player ID required'})
         return
@@ -1820,7 +2247,7 @@ def handle_get_my_task_lists(data):
 @socketio.on('load_task_list')
 def handle_load_task_list(data):
     """Load a task list by its code."""
-    code = data.get('code', '').upper()
+    code = task_list_manager.clean_code(data.get('code'))
     if not code:
         emit('error', {'message': 'Task list code required'})
         return
@@ -1836,7 +2263,7 @@ def handle_load_task_list(data):
 @socketio.on('save_task_list_to_user')
 def handle_save_task_list_to_user(data):
     """Save an external task list to the user's saved lists (without duplicating)."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     code = data.get('code', '').upper()
     
     if not player_id:
@@ -1851,7 +2278,7 @@ def handle_save_task_list_to_user(data):
     if success:
         lists = task_list_manager.get_player_task_lists(player_id)
         emit('my_task_lists', {'lists': lists})
-        logger.info(f"Task list {code} saved to player {player_id}'s list")
+        logger.info(f"Task list {code} saved to a host's lists")
     else:
         emit('error', {'message': f'Task list not found: {code}'})
 
@@ -1859,7 +2286,7 @@ def handle_save_task_list_to_user(data):
 @socketio.on('create_task_list')
 def handle_create_task_list(data):
     """Create a new task list."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     name = data.get('name', 'My Task List')
     tasks = data.get('tasks', [])
     locations = data.get('locations')
@@ -1881,7 +2308,7 @@ def handle_create_task_list(data):
     if code:
         task_list = task_list_manager.get_task_list(code)
         emit('task_list_created', {'task_list': task_list})
-        logger.info(f"Task list created: {code} by player {player_id}")
+        logger.info(f"Task list created: {code}")
     else:
         emit('error', {'message': 'Failed to create task list'})
 
@@ -1889,11 +2316,11 @@ def handle_create_task_list(data):
 @socketio.on('update_task_list')
 def handle_update_task_list(data):
     """Update a task list (name, tasks, or locations)."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     code = data.get('code', '').upper()
     updates = data.get('updates', {})
     
-    if not code:
+    if not code or not player_id:
         emit('error', {'message': 'Task list code required'})
         return
     
@@ -1908,11 +2335,11 @@ def handle_update_task_list(data):
 @socketio.on('add_task_to_list')
 def handle_add_task_to_list(data):
     """Add a single task to a task list."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     code = data.get('code', '').upper()
     task_obj = data.get('task')
     
-    if not code or not task_obj:
+    if not code or not task_obj or not player_id:
         emit('error', {'message': 'Code and task required'})
         return
     
@@ -1927,11 +2354,11 @@ def handle_add_task_to_list(data):
 @socketio.on('remove_task_from_list')
 def handle_remove_task_from_list(data):
     """Remove a task from a task list by index."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     code = data.get('code', '').upper()
     task_index = data.get('task_index')
     
-    if not code or task_index is None:
+    if not code or task_index is None or not player_id:
         emit('error', {'message': 'Code and task index required'})
         return
     
@@ -1946,7 +2373,7 @@ def handle_remove_task_from_list(data):
 @socketio.on('delete_task_list')
 def handle_delete_task_list(data):
     """Remove a task list from the player's saved lists (does not delete the file)."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     code = data.get('code', '').upper()
     
     if not player_id or not code:
@@ -1957,7 +2384,24 @@ def handle_delete_task_list(data):
     success = task_list_manager.remove_from_player_list(code, player_id)
     if success:
         emit('task_list_deleted', {'code': code})
-        logger.info(f"Task list {code} removed from player {player_id}'s saved lists")
+        logger.info(f"Task list {code} removed from a host's saved lists")
+    else:
+        emit('error', {'message': 'Task list not in your saved lists.'})
+
+
+@socketio.on('star_task_list')
+def handle_star_task_list(data):
+    """Star or unstar one of the host's saved lists; starred lists sort to the top."""
+    player_id = list_owner(data)
+    code = data.get('code', '').upper() if isinstance(data.get('code'), str) else ''
+    if not player_id or not code:
+        emit('error', {'message': 'Player ID and code required'})
+        return
+    if task_list_manager.set_starred(code, player_id, bool(data.get('starred'))):
+        emit('my_task_lists', {
+            'lists': task_list_manager.get_player_task_lists(player_id),
+            'starter_template': task_list_manager.get_default_task_list_template(data.get('lang')),
+        })
     else:
         emit('error', {'message': 'Task list not in your saved lists.'})
 
@@ -1965,7 +2409,7 @@ def handle_delete_task_list(data):
 @socketio.on('duplicate_task_list')
 def handle_duplicate_task_list(data):
     """Duplicate a task list (for sharing/copying)."""
-    player_id = data.get('player_id')
+    player_id = list_owner(data)
     code = data.get('code', '').upper()
     new_name = data.get('new_name')
     
@@ -1977,9 +2421,50 @@ def handle_duplicate_task_list(data):
     if new_code:
         task_list = task_list_manager.get_task_list(new_code)
         emit('task_list_created', {'task_list': task_list})
-        logger.info(f"Task list duplicated: {code} -> {new_code} by player {player_id}")
+        logger.info(f"Task list duplicated: {code} -> {new_code}")
     else:
         emit('error', {'message': 'Failed to duplicate task list'})
+
+
+def saved_game_list_code(game):
+    """A task list code that holds this room's tasks, made once per task set, or None for built-in tasks."""
+    code = game.collaborative_task_list_code
+    if code and task_list_manager.get_task_list(code):
+        return code
+    tasks = [{'task': task.get('task'), 'location': task.get('location')}
+             for task in game.collaborative_tasks if isinstance(task, dict) and task.get('task')]
+    if not tasks:
+        return None
+    fingerprint = hashlib.sha256(json.dumps(tasks, sort_keys=True).encode()).hexdigest()
+    if getattr(game, 'saved_game_fingerprint', None) == fingerprint and task_list_manager.get_task_list(game.saved_game_code):
+        return game.saved_game_code
+    # The places the tasks use, topped up from the room's own when they use fewer than two.
+    used = [task['location'] for task in tasks if task['location'] and task['location'] != 'Other']
+    locations = list(dict.fromkeys(used if len(set(used)) >= 2 else used + [l for l in game.locations if l != 'Other']))
+    now = time.gmtime()
+    name = f"Game from {time.strftime('%b', now)} {now.tm_mday}"
+    code = task_list_manager.create_task_list('saved_game', name, tasks, locations, source_template='saved_game')
+    if code:
+        game.saved_game_code, game.saved_game_fingerprint = code, fingerprint
+    return code
+
+
+@socketio.on('save_game_link')
+@room_event(mutate=False)
+def handle_save_game_link(data):
+    """The end screen's "Save this game": a list code so any player can host these tasks later."""
+    game, _, _ = get_game_and_player(data.get('player_id'))
+    if not game:
+        game, _ = game_manager.get_game_by_sid(request.sid)
+    if not game:
+        return command_error('Game session not found.')
+    code = saved_game_list_code(game)
+    # The game's token rides along so the saved link keeps the group (and its score) together.
+    return {'ok': True, 'code': code, **({'task_count': len(game.collaborative_tasks), 'link_token': game.link_token}
+                                         if code else {})}
+
+
+TASK_LIST_VIA = ('preset', 'example', 'saved', 'code', 'generator')
 
 
 @socketio.on('apply_task_list_to_game')
@@ -1987,7 +2472,7 @@ def handle_duplicate_task_list(data):
 def handle_apply_task_list_to_game(data):
     """Apply a saved task list to the current game."""
     room_code = game_manager.resolve_room_code(data.get('room_code'))
-    task_list_code = data.get('task_list_code', '').upper()
+    task_list_code = task_list_manager.clean_code(data.get('task_list_code'))
     sid = request.sid
     
     game = game_manager.get_game(room_code)
@@ -2017,6 +2502,9 @@ def handle_apply_task_list_to_game(data):
     game.task_handler.locations = game.locations
     game.task_handler.tasks = [task.copy() for task in task_list['tasks']]
     game.task_list_applied = True  # Mark that a task list was explicitly applied
+    # How the host picked it, for the round stats (see docs/gameplay-metrics.md).
+    picked_via = data.get('picked_via')
+    game.task_list_via = picked_via if picked_via in TASK_LIST_VIA else 'saved'
     
     # Also populate collaborative tasks so they show in the task editor
     game.collaborative_tasks = [dict(task, task_id=str(uuid4())) for task in task_list['tasks']]
@@ -2084,7 +2572,7 @@ def handle_toggle_task_creation_mode(data):
 def handle_get_collaborative_tasks(data):
     """Get current collaborative tasks for a room."""
     room_code = game_manager.resolve_room_code(data.get('room_code'))
-    device_id = data.get('device_id')  # To check ownership
+    device_id = list_owner(data, 'device_id')  # To check ownership
     
     game = game_manager.get_game(room_code)
     if not game:
@@ -2098,7 +2586,7 @@ def handle_get_collaborative_tasks(data):
         if task_list:
             stored_creator = task_list.get('creator_id')
             is_owner = (stored_creator == device_id)
-            logger.info(f"Ownership check for {game.collaborative_task_list_code}: stored_creator={stored_creator}, device_id={device_id}, is_owner={is_owner}")
+            logger.info(f"Ownership check for {game.collaborative_task_list_code}: is_owner={is_owner}")
     elif game.collaborative_task_list_code and not device_id:
         # No device_id provided - can't determine ownership
         is_owner = False
@@ -2334,10 +2822,10 @@ def handle_save_collaborative_tasks(data):
     """Save the current collaborative tasks as a new or updated task list."""
     room_code = game_manager.resolve_room_code(data.get('room_code'))
     name = data.get('name', 'Collaborative Task List')
-    device_id = data.get('device_id')  # Use device_id for ownership
+    device_id = list_owner(data, 'device_id')  # The account when signed in, else this browser's device_id
     force_new = data.get('force_new', False)  # Explicitly create a new list
     
-    logger.info(f"save_collaborative_tasks called: room={room_code}, device_id={device_id}, force_new={force_new}")
+    logger.info(f"save_collaborative_tasks called: room={room_code}, force_new={force_new}")
     
     game = game_manager.get_game(room_code)
     if not game:
@@ -2360,7 +2848,7 @@ def handle_save_collaborative_tasks(data):
         existing_list = task_list_manager.get_task_list(game.collaborative_task_list_code)
         if existing_list:
             stored_creator = existing_list.get('creator_id')
-            logger.info(f"Existing list found: stored_creator={stored_creator}, device_id={device_id}, match={stored_creator == device_id}")
+            logger.info(f"Existing list found: owner_match={stored_creator == device_id}")
             
             if stored_creator == device_id:
                 # We own it - update it

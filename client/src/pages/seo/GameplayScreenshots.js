@@ -10,8 +10,8 @@ const SCREENS = {
     'role-intruder': ['The intruder sees a different card.', 'Sus Party role screen showing the Intruder role and its cards.'],
     'crew-task': ['A real task, and the room it happens in.', 'Sus Party crewmate screen with a real-life task, its room, and the slide-to-complete control.'],
     'next-task': ['Slide when it is done. The next task appears.', 'Sus Party crewmate screen with the next task after one was completed.'],
-    'intruder-objective': ['The intruder has a different mission.', 'Sus Party intruder screen with the Eliminate the crew objective and the Enter Vent button.'],
-    'intruder-cards': ['Intruders hide sabotage cards in the vent.', 'Sus Party intruder vent screen with a sabotage card and the Close vent button.'],
+    'intruder-objective': ['The intruder has a different mission.', 'Sus Party intruder screen: a hand of sabotage cards that looks like a crewmate’s tasks.'],
+    'intruder-cards': ['Intruders hide sabotage cards among their tasks.', 'Sus Party intruder screen with sabotage cards in the hand and the effects they have running.'],
     'phone-meltdown': ['A meltdown gives every phone a code to type in.', 'Sus Party phone during a meltdown, showing a countdown and a four-digit code.'],
     'eliminated-player': ['Out of the round. Keep the killer’s secret.', 'Sus Party eliminated-player screen with the View Survivors button.'],
     'meeting-ready': ['Meet in person. Slide when you get there.', 'Sus Party emergency meeting screen showing who called it and who is ready.'],
@@ -55,7 +55,7 @@ export default function GameplayScreenshots({ screens }) {
 export const TOUR_STEPS = [
     ['role-crew', 'Everyone gets a secret role.', 'Phone screen showing a secret role: Crewmate.'],
     ['crew-task', 'The crew does real tasks around the house.', 'Phone screen with a real-life task and the room it is in.'],
-    ['intruder-cards', 'Intruders fake tasks and play sabotage cards.', 'Intruder phone screen in the vent, showing a sabotage card.'],
+    ['intruder-cards', 'Intruders fake tasks and play sabotage cards.', 'Intruder phone screen with sabotage cards in the hand.'],
     ['meeting-ready', 'Find a body? Everyone meets up.', 'Phone screen for an emergency meeting, showing who has arrived.'],
     ['vote', 'Talk it out, then vote someone out.', 'Voting screen with every player’s face to tap.'],
 ];

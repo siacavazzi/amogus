@@ -197,14 +197,14 @@ export const intruderCardHighlights = [
     tone: 'intruder',
     title: 'Meetings and misdirection',
     description:
-      'Cards like Self Report let intruders create a meeting on their own and redirect suspicion after a kill.',
+      'Cards like Emergency Meeting let intruders create a meeting on their own and redirect suspicion after a kill.',
   },
   {
     icon: Home,
     tone: 'intruder',
     title: 'Space control',
     description:
-      'EMP and area denial cards can interfere with devices or temporarily make a location unusable.',
+      'EMP and Area Denial cards can interfere with devices or temporarily make a location unusable.',
   },
   {
     icon: Zap,

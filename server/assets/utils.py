@@ -56,7 +56,10 @@ def setup_logging():
 
     return logger
 
-def send_message_to_player(socket, player, message):
-    """Send a pop-up to one player's phone only (never the room: it can name an intruder)."""
+def send_message_to_player(socket, player, message, **details):
+    """Send a pop-up to one player's phone only (never the room: it can name an intruder).
+
+    `details` ride along for the phone to build its own words, e.g. kind='card_drawn' with the
+    card's action, so it shows the name printed on the card instead of the internal action."""
     if player.sid:
-        socket.emit('message', {'player': player.player_id, 'message': message}, to=player.sid)
+        socket.emit('message', {'player': player.player_id, 'message': message, **details}, to=player.sid)

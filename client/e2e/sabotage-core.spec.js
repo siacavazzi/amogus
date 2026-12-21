@@ -9,7 +9,7 @@ const h = require('./helpers');
 test.afterEach(h.closeAll);
 
 async function sabotageReachesPhones(reactor, phones) {
-    await reactor.getByRole('button', { name: /SABOTAGE CORE/ }).click();
+    await h.tapSabotage(reactor);
     await expect(reactor.getByText('CORE MELTDOWN')).toBeVisible({ timeout: 10000 });
     for (const phone of phones) await expect(phone.getByTestId('meltdown-code'), phone.person).toHaveText(/^\d{4}$/);
 }

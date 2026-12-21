@@ -3,6 +3,7 @@ import copy
 import json
 
 from assets.scaling import minimum_tasks as minimum_tasks_for
+from assets import task_hand
 
 
 def metadata(game):
@@ -61,6 +62,8 @@ def lobby_state(game):
         'can_start_test': can_start_test(game), 'start_error': error, 'start_reason': reason,
         'tasks_missing': max(0, minimum_tasks(game) - len(game.collaborative_tasks)),
         'host_player_id': game.creator_player_id,
+        # Invite links and QR codes carry it, so an old link can find this game's tasks later.
+        'link_token': getattr(game, 'link_token', None),
         'intruder_count': game.intruder_count_for_start(), 'auto_intruders': game.auto_intruders,
     })
 
@@ -76,7 +79,9 @@ def room_state(game, player=None, sid=None):
         **metadata(game), 'running': game.game_running, 'room_open': game.is_open,
         'is_creator': game.creator_sid == sid,
         'players': [json.loads(p) for p in game.player_view(player)],
-        'task': player.task if player else None, 'crew_score': game.crew_score,
+        'task': task_hand._public(player.task) if player else None, 'crew_score': game.crew_score,
+        'hand': task_hand.hand_state(game, player) if player else None,
+        'intruders_left': game.intruders_left(),
         'task_goal': game.taskGoal, 'meeting': json.loads(game.meeting.to_json()) if game.meeting else None,
         'votes': game.meeting.compute_vote_counts() if game.meeting else {},
         'veto_votes': len(game.meeting.veto_votes) if game.meeting else 0,
@@ -97,4 +102,6 @@ def room_state(game, player=None, sid=None):
         'waiting': bool(player is not None and getattr(player, 'waiting', False)),
         'waiting_players': game.waiting_view(),
         'late_join_live': game.late_join_live, 'joins_when': game.waiting_joins_when(),
+        # Out players' live feed of the round; None for everyone else (see assets/spectator.py)
+        'spectator': game.spectator.view_for(player) if player is not None and getattr(game, 'spectator', None) else None,
     })

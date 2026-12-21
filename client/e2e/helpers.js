@@ -10,6 +10,8 @@ const PHONE = {
 };
 const DESKTOP = { viewport: { width: 1440, height: 900 } };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The release id in src/whatsNew.js: phones that have "seen" it skip the "what's new" pop-up.
+const WHATS_NEW_ID = (/\bid: '([^']+)'/.exec(require('fs').readFileSync(require('path').join(__dirname, '../src/whatsNew.js'), 'utf8')) || [])[1];
 // Hold "see your role" on every phone; returns the phones that turned out to be intruders.
 async function revealAllRoles(phones) {
     const intruders = [];
@@ -28,21 +30,42 @@ const appears = (locator, timeout = 3000) => locator.first().waitFor({ state: 'v
 // A fresh browser per person, marked as test traffic (and on beta, when testing beta).
 const openContexts = new Set();
 
-async function openPage(browser, name, { feedbackPrompt = false, ...options } = {}) {
+async function openPage(browser, name, { feedbackPrompt = false, whatsNew = false, ...options } = {}) {
     const context = await browser.newContext(options);
     openContexts.add(context);
     // Runs in every document, including the blank page a new tab starts on, where storage is off.
     await context.addInitScript(() => { try { localStorage.setItem('sus_e2e', '1'); } catch (_) { /* about:blank */ } });
-    // The "How was this game?" prompt covers the result screen after 3 s. Tests that aren't about it
+    // The "How was this game?" prompt covers the result screen after 20 s. Tests that aren't about it
     // start snoozed, the way "Don't ask again" leaves a phone, so their taps on Play Again aren't blocked.
     if (!feedbackPrompt) {
         await context.addInitScript(() => {
             try { localStorage.setItem('sus_party_feedback_snoozed_until', String(Date.now() + 365 * 24 * 3600 * 1000)); } catch (_) { /* about:blank */ }
         });
     }
+    // Likewise "what's new": tests that aren't about it start on a phone that has already read it.
+    if (!whatsNew && WHATS_NEW_ID) {
+        await context.addInitScript(id => {
+            try { if (!localStorage.getItem('sus_whats_new_v1')) localStorage.setItem('sus_whats_new_v1', JSON.stringify({ seen: id })); } catch (_) { /* about:blank */ }
+        }, WHATS_NEW_ID);
+    }
     if (BETA) {
         const { hostname } = new URL(process.env.E2E_BASE_URL);
         await context.addCookies([{ name: 'sus_channel', value: 'beta', domain: hostname, path: '/' }]);
+    }
+    // Safari's endlessly looping decorations (the shine on the crew's bar, the glowing intruder count,
+    // the reactor's moving stripes) play once and stop. Playwright's WebKit on the CI machines has no
+    // graphics card, so every page repaints each loop on the CPU: eleven phones and a big screen kept
+    // a 4-core machine at a load of about 30, games took three times as long, and pages stalled long
+    // enough for clicks to hang and sockets to drop. Animations that play once still play in full.
+    if (isWebKit(context)) {
+        await context.addInitScript(() => {
+            const stopLoops = () => {
+                const style = document.createElement('style');
+                style.textContent = '*, *::before, *::after { animation-iteration-count: 1 !important; }';
+                document.documentElement.appendChild(style);
+            };
+            if (document.documentElement) stopLoops(); else document.addEventListener('DOMContentLoaded', stopLoops);
+        });
     }
     const page = await context.newPage();
     await routeSocket(page);
@@ -82,10 +105,26 @@ async function addExampleList(page) {
     await expect(page.locator('.hs-listrow__meta').first()).toHaveText(/\d+ tasks · [A-Z0-9]{6}/);
 }
 
+// Reads the code of a list in "Your saved lists".
+async function savedListCode(page, name) {
+    const meta = page.locator('.hs-listrow', { hasText: name }).first().locator('.hs-listrow__meta');
+    await expect(meta).toHaveText(/\d+ tasks · [A-Z0-9]{6}/);
+    return (await meta.textContent()).split('·').pop().trim();
+}
+
+// Create New Game. A laptop first says everyone plays on a phone; carry on setting up there.
+async function tapCreateNewGame(page) {
+    await page.getByText('Create New Game').first().click();
+    const setUpHere = page.getByRole('button', { name: /Set up on this laptop/ });
+    const taskList = page.getByRole('heading', { name: 'Task list' });
+    await expect(setUpHere.or(taskList)).toBeVisible();
+    if (await setUpHere.isVisible()) await setUpHere.click();
+}
+
 async function setUpRoom(page, settings = {}) {
     await page.goto('/play');
     await skipTutorialPrompt(page);
-    await page.getByText('Create New Game').first().click();
+    await tapCreateNewGame(page);
     if (settings.groupTasks) {
         await page.getByRole('button', { name: /Create Tasks with Group/ }).click();
     } else {
@@ -181,9 +220,20 @@ async function joinRoom(page, code) {
     await enterName(page);
 }
 
+// After the name the selfie camera comes first; this takes the avatar route instead. Phones
+// with no camera (Playwright's WebKit) land on the avatars by themselves. `say` translates.
+async function nextToAvatars(page, say = text => text) {
+    await page.getByText(say('Next: Take a selfie')).click();
+    const join = page.getByRole('button', { name: say('Join Game'), exact: true });
+    const avatars = page.getByText(say('Pick an avatar instead'), { exact: true });
+    await expect(join.or(avatars)).toBeVisible();
+    if (!(await join.isVisible())) await avatars.click({ timeout: 3000 }).catch(() => {});
+    await expect(join).toBeVisible();
+}
+
 async function enterName(page) {
     await page.getByPlaceholder(/name/i).first().fill(page.person);
-    await page.getByText('Next: Choose Avatar').click();
+    await nextToAvatars(page);
     await page.getByRole('button', { name: 'Join Game', exact: true }).click();
     await expect(page.getByText('You', { exact: true })).toBeVisible();
 }
@@ -228,7 +278,18 @@ async function expectTappable(locator, message) {
     expect(verdict.covered, `${message || 'element'} is covered`).toEqual([]);
 }
 
-const isWebKit = page => page.context().browser().browserType().name() === 'webkit';
+// Takes a page or a browser context.
+const isWebKit = target => (target.context ? target.context() : target).browser().browserType().name() === 'webkit';
+
+// The big screen's SABOTAGE CORE. Often the screen's first tap since it loaded, and in Playwright's
+// WebKit that tap can go through but never be acknowledged, so click() hangs (see tapGotIt). There
+// it is sent from the page.
+async function tapSabotage(reactor) {
+    const button = reactor.getByRole('button', { name: /SABOTAGE CORE/ });
+    if (!isWebKit(reactor)) return button.click();
+    await expect(button).toBeEnabled();
+    await button.evaluate(element => element.click());
+}
 
 // Close the role pop-up. In Playwright's WebKit, a phone whose first tap since loading the page is
 // this one (a latecomer who reloaded) never gets the tap acknowledged: the pop-up closes and the
@@ -310,7 +371,20 @@ async function revealRoles(phones) {
 }
 
 // Swipe a slider all the way across (finishing a task, or readying up for a meeting).
+// On the round screen a crewmate taps a task first, so tap the current one if none is picked.
 async function swipe(page) {
+    // A phone that took its seat back (Play here) shows the role pop-up again: close it first.
+    const peek = page.getByText('Hold to see it').first();
+    if (await peek.isVisible().catch(() => false)) {
+        const release = await hold(page, peek, 500);
+        await release();
+        await tapGotIt(page);
+    }
+    const hand = page.getByTestId('task-hand');
+    if (await hand.isVisible().catch(() => false) && await hand.locator('[aria-pressed="true"]').count() === 0) {
+        const current = page.getByTestId('current-task').first();
+        if (await current.isVisible().catch(() => false)) await current.click();
+    }
     const handle = page.getByRole('slider').first();
     await expect(handle).toBeVisible();
     const box = await handle.boundingBox();
@@ -335,7 +409,15 @@ async function slideUntilGone(page) {
 }
 
 async function callMeeting(caller, phones) {
-    await caller.getByText('CALL MEETING').click();
+    // In Playwright's WebKit a tap can go through but never be acknowledged, so click() hangs
+    // until the meeting has moved on to voting (see tapGotIt). There it is sent from the page.
+    const button = caller.getByText('CALL MEETING');
+    if (isWebKit(caller)) {
+        await expect(button).toBeVisible();
+        await button.evaluate(element => element.click());
+    } else {
+        await button.click();
+    }
     await readyUp(phones);
 }
 
@@ -343,9 +425,24 @@ async function callMeeting(caller, phones) {
 // longer than the server's 90 s fallback, which then opens voting before the last ones slide.
 async function readyUp(phones) {
     await Promise.all(phones.map(async (phone) => {
-        await expect(phone.getByText('Go to the meeting spot', { exact: false })).toBeVisible();
-        await slideUntilGone(phone);
+        try {
+            await expect(phone.getByText('Go to the meeting spot', { exact: false })).toBeVisible();
+            await slideUntilGone(phone);
+        } catch (error) {
+            // Say what this phone was showing, since CI screenshots aren't always reachable.
+            const dialogs = await phone.locator('[role="dialog"]').allInnerTexts().catch(() => []);
+            const text = await phone.locator('body').innerText().catch(() => '');
+            console.log(`[${phone.person}] could not ready up. Open dialogs: ${JSON.stringify(dialogs)}. Screen: ${JSON.stringify(text.slice(0, 600))}`);
+            throw error;
+        }
     }));
+}
+
+// The end screen's Play Again. A phone that won a medal sees it full screen first, so close it.
+async function playAgain(page, options) {
+    const medal = page.getByTestId('my-medal');
+    if (await appears(medal, 1500)) await page.getByRole('button', { name: 'See the round' }).click().catch(() => {});
+    await page.getByRole('button', { name: /Play Again/ }).click(options);
 }
 
 // Each voter taps a name and confirms.
@@ -372,16 +469,15 @@ async function voteOutIntruder(caller, phones, intruder) {
     for (const phone of phones) await expect(phone.getByText('Crewmates Win!')).toBeVisible({ timeout: 30000 });
 }
 
-// The round screen's top button: CALL MEETING for crewmates, ENTER VENT for intruders.
+// The top of the round screen: CALL MEETING for crewmates, the active-effects strip for intruders.
 function roundButton(page) {
-    return page.getByText(/^(CALL MEETING|ENTER VENT)$/);
+    return page.getByText(/^CALL MEETING$/).or(page.getByTestId('active-effects'));
 }
 
-// The intruder taps ENTER VENT; playCard then picks a card by name, flicking through the
-// hand, and taps it the way a thumb would.
+// Intruders play cards straight from their hand now (the vent is gone outside the tutorial),
+// so this only checks the hand is up.
 async function openVent(intruder) {
-    await intruder.getByText('ENTER VENT').click();
-    await expect(intruder.getByText('Vent network active')).toBeVisible();
+    await expect(intruder.getByTestId('active-effects')).toBeVisible();
 }
 
 // Tap "Got it" on a message dialog if one is up (card confirmations, taunts, notices).
@@ -390,28 +486,13 @@ async function dismissMessage(page) {
     if (await appears(gotIt, 2500)) await gotIt.click({ timeout: 3000 }).catch(() => {});
 }
 
+// The intruder taps a card in their hand by name, the way a thumb would.
 async function playCard(intruder, action) {
-    const deck = intruder.getByTestId('card-deck');
-    await expect(deck).toBeVisible();
-    const dots = intruder.getByRole('button', { name: /^Go to card/ });
-    const count = Math.max(1, await dots.count());
-    for (let i = 0; i < count; i++) {
-        if (count > 1) await dots.nth(i).click();
-        await sleep(450);
-        const box = await deck.boundingBox();
-        const x = box.x + box.width / 2;
-        const y = box.y + box.height / 2;
-        const shown = await intruder.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest('[data-testid="card-deck"] > *')?.textContent || '', [x, y]);
-        if (!shown.includes(action)) continue;
-        await intruder.mouse.move(x, y);
-        await intruder.mouse.down();
-        await sleep(120);
-        await intruder.mouse.up();
-        // A card without a sheet waits two seconds (the undo window) before it plays.
-        await sleep(2300);
-        return;
-    }
-    throw new Error(`${intruder.person} has no ${action} card`);
+    const card = intruder.getByTestId('hand-card').filter({ hasText: action }).first();
+    if (!(await appears(card, 5000))) throw new Error(`${intruder.person} has no ${action} card`);
+    await card.getByRole('button').first().click();
+    // A card without a sheet waits two seconds (the undo window) before it plays.
+    await sleep(2300);
 }
 
 // Write tasks from a phone's lobby Tasks tab (the host, or anyone once everyone can add tasks).
@@ -445,6 +526,6 @@ function expectNoPageErrors(pages) {
 }
 
 module.exports = {
-    lock, goOffline, goOnline, tapAndConfirm, expectTappable, PHONE, addExampleList, openPage, closeAll, skipTutorialPrompt, openPhones, openPhone, openReactor, createRoom, createRoomOnPhone, gatherRoom, readyUp, slideUntilGone, connectReactor, joinRoom, enterName, revealRoles, revealAllRoles, swipe, hold, callMeeting, vote,
-    continueAfterResults, voteOutIntruder, roundButton, addTasks, openVent, playCard, dismissMessage, expectLobby, expectNoPageErrors, sleep,
+    tapCreateNewGame, tapSabotage, lock, goOffline, goOnline, tapAndConfirm, expectTappable, PHONE, addExampleList, savedListCode, openPage, closeAll, skipTutorialPrompt, openPhones, openPhone, openReactor, createRoom, createRoomOnPhone, gatherRoom, readyUp, slideUntilGone, connectReactor, joinRoom, enterName, nextToAvatars, revealRoles, revealAllRoles, swipe, hold, callMeeting, vote,
+    continueAfterResults, voteOutIntruder, playAgain, roundButton, addTasks, openVent, playCard, dismissMessage, expectLobby, expectNoPageErrors, sleep,
 };

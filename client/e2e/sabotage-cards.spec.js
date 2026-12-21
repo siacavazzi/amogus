@@ -23,7 +23,7 @@ async function rescue(reactor, phones) {
     await expect(reactor.getByText('CORE MELTDOWN')).toBeHidden();
 }
 
-test('Shorten Meltdown, then Remote Sabotage from the vent, and the room stops it', async ({ browser }) => {
+test('Shorten Meltdown, then Remote Sabotage from the hand, and the room stops it', async ({ browser }) => {
     const phones = await h.openPhones(browser, ['Sam', 'Alex', 'Jules', 'Riley']);
     const reactor = await h.openReactor(browser);
     await h.gatherRoom({
@@ -35,7 +35,7 @@ test('Shorten Meltdown, then Remote Sabotage from the vent, and the room stops i
 
     await h.openVent(intruder);
     await h.playCard(intruder, 'Shorten Meltdown');
-    await expect(intruder.getByText('Active Effects').locator('..')).toContainText('Shorten Meltdown');
+    await expect(intruder.getByTestId('active-effects')).toContainText('Shorten Meltdown');
 
     // The sabotage goes off without anyone touching the reactor, and it's shorter than 60s.
     await h.playCard(intruder, 'Remote Sabotage');
@@ -49,10 +49,8 @@ test('Shorten Meltdown, then Remote Sabotage from the vent, and the room stops i
         await expect(phone.getByRole('dialog', { name: 'Meltdown averted' }), phone.person).toBeVisible();
         await phone.getByRole('button', { name: 'Got it' }).click();
     }
-    // The intruder is back in the vent they played from; the shortening was used up.
-    await expect(intruder.getByText('Vent network active')).toBeVisible();
-    await expect(intruder.getByText('Active Effects')).toHaveCount(0);
-    await intruder.getByText('Close vent', { exact: false }).click();
+    // The intruder is back on the round screen; the shortening was used up.
+    await expect(intruder.getByTestId('active-effects')).toContainText('No effects right now');
     for (const phone of phones) await expect(h.roundButton(phone), phone.person).toBeVisible();
 
     h.expectNoPageErrors([...phones, reactor]);

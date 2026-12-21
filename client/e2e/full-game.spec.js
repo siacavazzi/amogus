@@ -22,10 +22,10 @@ test('five phones and a reactor play a round, then play again', async ({ browser
     const intruder = await h.revealRoles(phones);
     const crew = phones.filter(phone => phone !== intruder);
 
-    // Same blue screen and slider for both; crew call meetings, intruders enter the vent.
+    // Same blue screen and slider for both; crew call meetings, intruders see their effects.
     for (const phone of [crew[0], intruder]) await expect(phone.getByRole('slider').first()).toBeVisible();
     await expect(crew[0].getByText('CALL MEETING')).toBeVisible();
-    await expect(intruder.getByText('ENTER VENT')).toBeVisible();
+    await expect(intruder.getByTestId('active-effects')).toBeVisible();
     await expect(intruder.getByText('CALL MEETING')).toHaveCount(0);
 
     // A crewmate finishes a task and the reactor's progress moves.
@@ -33,17 +33,15 @@ test('five phones and a reactor play a round, then play again', async ({ browser
     await h.swipe(crew[0]);
     await expect(reactor.getByRole('progressbar')).not.toHaveAttribute('aria-label', before);
 
-    // The intruder taps ENTER VENT, then leaves the vent.
-    await intruder.getByText('ENTER VENT').click();
-    await expect(intruder.getByText('Close vent', { exact: false })).toBeVisible();
-    await intruder.getByText('Close vent', { exact: false }).click();
+    // There is no vent in a real game any more.
+    await expect(intruder.getByText('ENTER VENT')).toHaveCount(0);
 
     // A crewmate calls a meeting and the room votes the intruder out.
     await h.voteOutIntruder(crew[0], phones, intruder);
     await expect(reactor.getByText('Crewmates Win!')).toBeVisible();
 
     // Everyone taps Play Again and the room is back in the lobby.
-    for (const phone of phones) await phone.getByRole('button', { name: /Play Again/ }).click();
+    for (const phone of phones) await h.playAgain(phone);
     for (const phone of phones) await h.expectLobby(phone);
     await h.expectLobby(reactor);
 

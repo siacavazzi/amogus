@@ -66,7 +66,8 @@ class RoomCodeJoinTest(SocketGameTestCase):
         room_code = self.create_room_with_code(host, 'HEAR')
         self.join_player(host, room_code, 'Host')
 
-        for typed in ('hear', 'HFAR', 'h3ap', 'HE4R'):
+        # Autocorrect and keyboards add spaces or dashes; those are dropped too
+        for typed in ('hear', 'HFAR', 'h3ap', 'HE4R', ' hear ', 'HE AR', 'he-ar\n'):
             guest = self.make_client()
             guest.emit('join_game', {'room_code': typed})
             joined = self.first_event(self.drain(guest), 'game_joined')
@@ -76,7 +77,7 @@ class RoomCodeJoinTest(SocketGameTestCase):
             self.assertIsNotNone(self.first_event(self.drain(guest), 'player_id'), typed)
 
         game = server_app.game_manager.get_game('HEAR')
-        self.assertEqual(len(game.players), 5)
+        self.assertEqual(len(game.players), 8)
         # The host's phone hears about guests who typed the code differently
         self.assertTrue(self.has_event(self.drain(host), 'game_data'))
 
@@ -107,3 +108,12 @@ class RoomCodeJoinTest(SocketGameTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TaskListCodeCleanupTest(unittest.TestCase):
+    def test_typed_list_codes_are_cleaned_before_lookup(self):
+        from assets.task_list_manager import TaskListManager
+        for typed in ('ab12cd', ' AB12CD ', 'AB 12-CD', 'ab12cd\n'):
+            self.assertEqual(TaskListManager.clean_code(typed), 'AB12CD', typed)
+        self.assertEqual(TaskListManager.clean_code(None), '')
+        self.assertEqual(TaskListManager.clean_code('../../etc'), 'ETC')

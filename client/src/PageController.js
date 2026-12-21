@@ -6,6 +6,7 @@ import LoginPage from "./pages/Login";
 import ConnectingPage from "./pages/ConnectingPage";
 import PreGamePage from "./pages/PreGamePage";
 import Modal from "./components/Modal";
+import InAppBrowserWarning from "./components/InAppBrowserWarning";
 import IntruderPage from "./pages/IntruderPage";
 import CrewmemberPage from "./pages/CrewPage";
 import ProgressBar from "./components/ProgressBar";
@@ -19,6 +20,7 @@ import ReactorNormal from "./pages/ReactorPage";
 import { isMobile as isMobileDevice } from "react-device-detect";
 import MeltdownInfo from "./pages/MeltdownInfo";
 import CrewVictoryScreen from "./pages/CrewVictory";
+import GameFeedback from "./components/GameFeedback";
 import IntruderVictoryScreen from "./pages/IntruderVictory";
 import NuclearMeltdownScreen from "./pages/MeltdownEnd";
 import ReactorWaiting from "./pages/ReactorWaiting";
@@ -27,6 +29,8 @@ import VotingPage from "./pages/VotingPage";
 import MeetingResultPage from "./pages/MeetingResultsPage";
 import GameConfigPage from "./pages/GameConfigPage";
 import WaitingNextRoundPage from "./pages/WaitingNextRoundPage";
+import OpenElsewhere from "./components/OpenElsewhere";
+import WhatsNew from "./components/WhatsNew";
 
 // Screens that still lean on the Signal setup flatten layer (see signal/setup.css): the
 // reactor's desktop home and the selfie camera on the join screen. The other setup screens
@@ -60,6 +64,8 @@ const PageController = () => {
         taskCreationMode,
         waitingForNextRound,
         roundRunningAtEntry,
+        sessionMoved,
+        reclaimSeat,
     } = useContext(DataContext);
 
     const [currentPage, setCurrentPage] = useState("connecting");
@@ -232,21 +238,32 @@ const PageController = () => {
         ),
     };
 
+    // Another tab of the game holds this player's seat: say so instead of a screen that refuses taps.
+    if (sessionMoved) return <OpenElsewhere onPlayHere={reclaimSeat} />;
+
     return (
-        <div>
-            {/* Round pop-ups (meltdown over, last stand...) aren't for phones that are not in the round */}
-            {currentPage !== "waitingNextRound" && !(currentPage === "login" && roundRunningAtEntry) && <Modal />}
-            {running && isMobile && !endState && currentPage !== "waitingNextRound" && (
-                <ProgressBar
-                    score={crewScore}
-                    goalScore={taskGoal}
-                    sus={playerState?.sus}
-                />
-            )}
-            {SETUP_PAGES.has(currentPage)
-                ? <div className="sg-setup">{pages[currentPage]}</div>
-                : pages[currentPage]}
-        </div>
+        // The feedback prompt sits above the pages, so a Play Again reset doesn't close a half-written answer.
+        <GameFeedback>
+            <div>
+                {/* Facebook, Reddit, X... built-in browsers can drop the game: ask to move to Safari or Chrome. */}
+                <InAppBrowserWarning />
+                {/* Round pop-ups (meltdown over, last stand...) aren't for phones that are not in the round */}
+                {currentPage !== "waitingNextRound" && !(currentPage === "login" && roundRunningAtEntry) && <Modal />}
+                {/* The round screen draws its own bar in its header */}
+                {running && isMobile && !endState && currentPage !== "waitingNextRound" && currentPage !== "crewmember" && (
+                    <ProgressBar
+                        score={crewScore}
+                        goalScore={taskGoal}
+                        sus={playerState?.sus}
+                    />
+                )}
+                {/* The waiting room is where most returning players are free to read it; the round starting closes it. */}
+                {currentPage === "players" && isMobile && <WhatsNew />}
+                {SETUP_PAGES.has(currentPage)
+                    ? <div className="sg-setup">{pages[currentPage]}</div>
+                    : pages[currentPage]}
+            </div>
+        </GameFeedback>
     );
 };
 

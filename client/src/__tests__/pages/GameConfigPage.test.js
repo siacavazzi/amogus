@@ -200,3 +200,82 @@ describe('GameConfigPage task goal', () => {
     });
 });
 });
+
+describe('GameConfigPage group tasks by default', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    const openRoom = (contextValue, myLists) => {
+        const receive = (event, data) => act(() => {
+            contextValue.socket.on.mock.calls.filter(call => call[0] === event).slice(-1)[0][1](data);
+        });
+        receive('my_task_lists', { lists: myLists });
+        fireEvent.click(screen.getByRole('button', { name: /Create Tasks with Group/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Open Room/i }));
+        receive('game_config', { vote_time: 180, num_intruders: 'auto', locations: [] });
+    };
+
+    it('says the list can be made together once everyone joins', () => {
+        renderWithContext(<GameConfigPage />, { roomCode: 'GRP0' });
+        expect(screen.getByText('Pick a list, or make one together once everyone joins')).toBeInTheDocument();
+        expect(screen.getByText(/Everyone adds tasks from their own phone in the lobby/)).toBeInTheDocument();
+    });
+
+    it('asks for group tasks when the host has no lists, or only the Example List', () => {
+        const { contextValue } = renderWithContext(<GameConfigPage />, { roomCode: 'GRP1' });
+        openRoom(contextValue, [{ code: 'EXMPL1', name: 'Example List', task_count: 30, source_template: 'starter' }]);
+        expect(contextValue.socket.emit).toHaveBeenCalledWith('open_room', { room_code: 'GRP1', group_tasks: true });
+    });
+
+    it('leaves it to the host when they have lists of their own', () => {
+        const { contextValue } = renderWithContext(<GameConfigPage />, { roomCode: 'GRP2' });
+        openRoom(contextValue, [{ code: 'MINE01', name: 'Our house', task_count: 40 }]);
+        expect(contextValue.socket.emit).toHaveBeenCalledWith('open_room', { room_code: 'GRP2', group_tasks: false });
+    });
+});
+
+describe('GameConfigPage saved lists: star and delete', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    const setup = () => {
+        const { contextValue } = renderWithContext(<GameConfigPage />, { roomCode: 'STAR1' });
+        act(() => {
+            contextValue.socket.on.mock.calls.filter(call => call[0] === 'my_task_lists').slice(-1)[0][1]({
+                lists: [
+                    { code: 'FAV001', name: 'Our house', task_count: 40, starred: true },
+                    { code: 'OLD001', name: 'Old party', task_count: 12, starred: false },
+                ],
+            });
+        });
+        contextValue.socket.emit.mockClear();
+        return contextValue;
+    };
+
+    it('stars a list', () => {
+        const contextValue = setup();
+        expect(screen.getByRole('button', { name: 'Unstar Our house' })).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Star Old party' }));
+        expect(contextValue.socket.emit).toHaveBeenCalledWith('star_task_list', expect.objectContaining({ code: 'OLD001', starred: true }));
+        expect(screen.getByRole('button', { name: 'Unstar Old party' })).toHaveAttribute('aria-pressed', 'true');
+        // Starring doesn't pick the list.
+        expect(contextValue.socket.emit).not.toHaveBeenCalledWith('load_task_list', expect.anything());
+    });
+
+    it('asks before deleting, and "Keep it" deletes nothing', () => {
+        const contextValue = setup();
+        fireEvent.click(screen.getByRole('button', { name: 'Delete Old party' }));
+        expect(contextValue.socket.emit).not.toHaveBeenCalledWith('delete_task_list', expect.anything());
+        fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+        expect(screen.queryByRole('button', { name: 'Yes, delete' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Delete Old party' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+        expect(contextValue.socket.emit).toHaveBeenCalledWith('delete_task_list', expect.objectContaining({ code: 'OLD001' }));
+        expect(contextValue.socket.emit).not.toHaveBeenCalledWith('load_task_list', expect.anything());
+    });
+});

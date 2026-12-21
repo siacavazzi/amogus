@@ -104,4 +104,28 @@ describe('shared gameplay state', () => {
         expect(game.getContext().intrudersRevealed).toEqual(reveal);
         expect(game.getContext().audio).toBeUndefined();
     });
+
+    // Sam's beta test: a crew phone kept a locked area after Area Denial ended, and didn't lock
+    // until a tap. Every phone follows the effects list now, as well as the lock event.
+    it('locks and unlocks an area on every phone from the effects list alone', async () => {
+        game = renderWithLiveGameContext(<div>Phone</div>);
+        await game.serverEmit('active_cards', [JSON.stringify({ id: 'd1', action: 'Area Denial', location: 'Basement', time_left: 120, countdown: true })]);
+        expect(game.getContext().deniedLocation).toBe('Basement');
+        await game.serverEmit('active_cards', []);
+        expect(game.getContext().deniedLocation).toBeUndefined();
+    });
+
+    it('follows the lock event when an area is locked and when it opens again', async () => {
+        game = renderWithLiveGameContext(<div>Phone</div>);
+        await game.serverEmit('active_denial', 'Kitchen');
+        expect(game.getContext().deniedLocation).toBe('Kitchen');
+        await game.serverEmit('active_denial', 'none');
+        expect(game.getContext().deniedLocation).toBeUndefined();
+    });
+
+    it('lets the task-not-recorded note be cleared', async () => {
+        game = renderWithLiveGameContext(<div>Phone</div>);
+        expect(typeof game.getContext().clearTaskCompletionError).toBe('function');
+        expect(typeof game.getContext().clearStolen).toBe('function');
+    });
 });
