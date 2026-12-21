@@ -85,13 +85,31 @@ The restart timestamp does not prove when play stopped.
 - `host_entered` carries `setup_origin` (`generator` when "Use this pack" created the room) and the visit: `seconds_since_landing`, `pages_viewed` and `tools_used` (task generator, role generator, task ideas, how to play) in that browser session.
 - `task_completed` carries `task_seconds` (assigned to done) and `task_key`: the first 16 hex digits of SHA-256 over `lowercased task words|lowercased location`, with runs of spaces collapsed. It is unsalted so the same task matches across rooms; hash a site-written task the same way to name it.
 - Round summaries carry `meeting_quorum`, `auto_intruders`, `task_source` (`generator`, `saved_list`, `group`, `typed`, `builtin`) and `setup_origin`; the round end adds `median_task_seconds`, `slowest_task_seconds` and `tasks_held_over_5_min_at_end` (there is no skip button, so a task held that long is the abandoned-task signal).
-- When a saved list was applied, round summaries and `room_closed` also carry `task_list_via`: how the host picked it on the setup screen (`preset` for a list made from where they play, `example`, `saved` for one of their own lists, `code` for a list loaded by code, `generator`).
+- When a saved list was applied, round summaries and `room_closed` also carry `task_list_via`: how the host picked it on the setup screen (`preset` for a list made from where they play, `example`, `saved` for one of their own lists, `saved_game` for a "Save this game" link, `code` for a list loaded by code, `generator`).
+- Added 2026-12-21: `saved_game` (those rooms logged `saved` before), and `example` when the host adds the example list from the lobby (those rooms had `task_source: saved_list` with no `task_list_via` before). To count rooms that brought a list along, use `saved`, `saved_game` and `code`, not `task_source: saved_list`, which includes example lists.
+- Added 2026-12-21: round summaries and `room_closed` carry `collaborative_mode`, `tasks_written_by_host`, `tasks_written_by_others`, `task_writers` (how many people typed at least one task in the lobby) and `task_list_saved`. `task_source: group` only means the setting was on; `task_writers` above 1 means the room really wrote together. Removed tasks still count as written; picking a list starts the counts again.
+- Added 2026-12-21: `task_list_saved` event when someone taps Save or Save As New in the lobby (`how`: `lobby`, `lobby_copy`). Auto-saves are not logged.
 - `room_closed` carries `was_opened`, `last_setup_step`, `setup_origin`, `task_source` and `has_reactor`, so rooms that never started show how far the host got.
 - Source tracking now reads `utm_source=chatgpt.com` (and similar domain-style tags) as its channel. Before this, those rooms were filed as `direct`.
 
 Repeated task commands return the cached result and do not add another completion event.
 The card count includes accepted actions. Earlier card counts also included rejected attempts.
 The app log records socket exception tracebacks without the request payload.
+
+## New and returning phones
+
+No ID follows a phone between rooms. Instead each browser keeps its own note in local storage (`sp_play_history`, `client/src/utils/playHistory.js`): when it last played, whether it has hosted, and its latest room code. When a round starts, the phone sends one `phone_played` event per room. The server ignores it in practice games.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `new`: this visit is the phone's first. `returning`: it played on an earlier visit. `unknown`: storage is blocked, left out of the dashboard counts |
+| `new_visit` | False when the phone already reported another room in this visit. Rounds less than 8 hours apart are one visit |
+| `days_since_last` | Whole days between this visit's start and the game before it, at most 90; empty for new phones |
+| `hosting` | `no`, `first` (never hosted before), `again`, or `unknown` |
+
+To count each phone once in a period, take events with `new_visit` that are `new`, or whose `days_since_last` reaches back before the period started. A phone that played in someone else's room before hosting has `hosting: first` with `status: returning` or `new_visit: false`.
+
+Cleared site data, a private tab, another browser, or Safari's limit of 7 days without a visit makes a phone look new, so returning counts are a lower bound. A phone that finished a game before this shipped is recognised by its Welcome back note (`sus_last_game_v1`), if it still has one; other older phones count as new once. Everyone's first report can say `hosting: first`, since earlier hosting wasn't kept.
 
 ## Identity and limits
 

@@ -25,9 +25,12 @@ REPORT_TTL = 60                  # seconds a built report is reused
 _EVENTS = (
     'room_created', 'host_entered', 'room_opened', 'player_joined', 'player_reconnected',
     'room_entered', 'join_rejected', 'round_started', 'round_ended', 'round_interrupted',
-    'room_closed', 'client_error', 'socket_error', 'page_translated',
+    'room_closed', 'client_error', 'socket_error', 'page_translated', 'phone_played',
 )
 _WANTED = re.compile(r'"event": ?"(' + '|'.join(_EVENTS) + r')"')
+
+# Ways of picking a task list that mean it existed before this room.
+BROUGHT_LIST_VIA = {'saved', 'saved_game', 'code'}
 
 # The in-app browser families server/assets/client_info.py names (Messenger, Reddit, X... since #47).
 IN_APP_BROWSERS = {'facebook_app', 'messenger_app', 'instagram', 'threads_app', 'snapchat_app', 'tiktok_app',
@@ -114,8 +117,8 @@ class EventLogIndex:
         self.socket_errors = []
         self.translated = []
         self.first_event_at = None
-        self.first_device_at = None
-        self.device_first_seen = {}
+        self.phones = []       # one per phone per room: new or returning, as the phone itself says
+        self.first_phone_at = None
 
     # ---- reading ----
 
@@ -172,16 +175,10 @@ class EventLogIndex:
             room = self.rooms[rs] = {
                 'id': rs, 'code': event.get('room_code'), 'created': event.get('timestamp'),
                 'source': None, 'page': None, 'host_device': None, 'host_browser': None,
-                'host_lang': None, 'host_offset': None, 'host_anon': None, 'opened': None, 'closed': None,
-                'participants': {}, 'rounds': [], 'anon': set(), 'langs': Counter(),
+                'host_lang': None, 'host_offset': None, 'opened': None, 'closed': None,
+                'participants': {}, 'rounds': [], 'phones': [], 'langs': Counter(),
             }
         return room
-
-    def _device(self, device, ts):
-        if device and device not in self.device_first_seen:
-            self.device_first_seen[device] = ts
-            if self.first_device_at is None or ts < self.first_device_at:
-                self.first_device_at = ts
 
     def add(self, event):
         name, ts = event.get('event'), event.get('timestamp')
@@ -189,8 +186,6 @@ class EventLogIndex:
             return
         if self.first_event_at is None or ts < self.first_event_at:
             self.first_event_at = ts
-        anon = event.get('anon_device_id') if isinstance(event.get('anon_device_id'), str) else None
-        self._device(anon, ts)
 
         if name in ('room_created', 'host_entered', 'room_opened', 'room_closed'):
             room = self._room(event)
@@ -205,7 +200,6 @@ class EventLogIndex:
                 room['host_browser'] = event.get('browser_family')
                 room['host_lang'] = _lang(event.get('device_lang'))
                 room['host_offset'] = event.get('utc_offset_minutes')
-                room['host_anon'] = anon or room['host_anon']
                 room['created'] = min(room['created'] or ts, ts)
             elif name == 'room_opened':
                 room['opened'] = room['opened'] or ts
@@ -213,16 +207,25 @@ class EventLogIndex:
                 room['closed'] = ts
             return
 
+        if name == 'phone_played':
+            room = self._room(event)
+            if room is None or event.get('status') not in ('new', 'returning'):
+                return      # 'unknown': the phone's storage is blocked, so it can't say
+            days = event.get('days_since_last')
+            phone = {'ts': ts, 'status': event['status'], 'new_visit': event.get('new_visit') is True,
+                     'days': days if type(days) is int else 0, 'hosting': event.get('hosting')}
+            room['phones'].append(phone)
+            self.phones.append(phone)
+            if self.first_phone_at is None or ts < self.first_phone_at:
+                self.first_phone_at = ts
+            return
+
         if name in ('player_joined', 'player_reconnected'):
             room = self._room(event)
             participant = event.get('participant_id')
             if room is None or not participant:
                 return
-            if anon:
-                room['anon'].add(anon)
             if participant in room['participants']:
-                if anon and not room['participants'][participant].get('anon'):
-                    room['participants'][participant]['anon'] = anon
                 return
             if name != 'player_joined':
                 return
@@ -230,7 +233,7 @@ class EventLogIndex:
                 'ts': ts, 'room': room['id'], 'device': event.get('device_class'),
                 'browser': event.get('browser_family'), 'os': event.get('os_family'),
                 'lang': _lang(event.get('device_lang')), 'game_lang': _lang(event.get('game_lang')),
-                'translated': _lang(event.get('translated_to')), 'anon': anon,
+                'translated': _lang(event.get('translated_to')),
                 'waiting': bool(event.get('waiting_for_next_round')),
             }
             room['participants'][participant] = join
@@ -247,17 +250,14 @@ class EventLogIndex:
             rnd = {
                 'id': rid, 'room': room['id'], 'start': event.get('started_at') or ts,
                 'players': event.get('player_count_at_start') or 0,
+                'task_list_via': event.get('task_list_via'), 'task_writers': event.get('task_writers'),
                 'task_source': event.get('task_source'), 'setup_origin': event.get('setup_origin'),
                 'number': event.get('round_number'), 'end': None, 'outcome': 'in_progress',
                 'end_state': None, 'win': None, 'duration': None,
-                'anon': [d for d in event.get('anon_device_ids') or [] if isinstance(d, str)],
                 'group': event.get('group') if isinstance(event.get('group'), str) else None,
                 'group_return': event.get('group_return') is True,
                 'group_via': event.get('group_via') if isinstance(event.get('group_via'), str) else None,
             }
-            for device in rnd['anon']:
-                self._device(device, ts)
-                room['anon'].add(device)
             self.rounds[rid] = rnd
             room['rounds'].append(rnd)
             return
@@ -271,10 +271,6 @@ class EventLogIndex:
             rnd['end_state'] = event.get('end_state')
             rnd['win'] = event.get('win_condition')
             rnd['duration'] = event.get('duration_seconds') if rnd['outcome'] == 'completed' else None
-            for device in event.get('anon_device_ids') or []:
-                if isinstance(device, str) and device not in rnd['anon']:
-                    rnd['anon'].append(device)
-                    self.rooms.get(rnd['room'], {}).get('anon', set()).add(device)
             return
 
         if name == 'room_entered':
@@ -296,6 +292,7 @@ class EventLogIndex:
                 self.rounds.pop(rnd['id'], None)
             del self.rooms[rs]
         self.joins = [j for j in self.joins if j['ts'] >= cutoff]
+        self.phones = [p for p in self.phones if p['ts'] >= cutoff]
         for name in ('entries', 'rejections', 'client_errors', 'socket_errors', 'translated'):
             setattr(self, name, [row for row in getattr(self, name) if row[0] >= cutoff])
 
@@ -312,7 +309,7 @@ class EventLogIndex:
 
 
 def _sessions(rooms, rounds_in):
-    """Groups back-to-back rounds. Rooms that share 2+ devices within the gap join one session."""
+    """Groups back-to-back rounds. A quick new room by what looks like the same group joins its session."""
     played = [room for room in rooms if rounds_in[room['id']]]
     parent = {room['id']: room['id'] for room in played}
 
@@ -322,21 +319,7 @@ def _sessions(rooms, rounds_in):
             x = parent[x]
         return x
 
-    by_device = defaultdict(list)
-    for room in played:
-        for device in room['anon']:
-            by_device[device].append(room)
-    for linked in by_device.values():
-        for i, a in enumerate(linked):
-            for b in linked[i + 1:]:
-                if find(a['id']) == find(b['id']) or len(a['anon'] & b['anon']) < 2:
-                    continue
-                a_start, a_end = rounds_in[a['id']][0]['start'], rounds_in[a['id']][-1]['start']
-                b_start, b_end = rounds_in[b['id']][0]['start'], rounds_in[b['id']][-1]['start']
-                if b_start - a_end <= SESSION_GAP and a_start - b_end <= SESSION_GAP:
-                    parent[find(a['id'])] = find(b['id'])
-
-    # Before device IDs: a room started soon after another room's last round, by a host on the same
+    # Phones carry no ID, so this is an estimate: a room started soon after another room's last round, by a host on the same
     # clock and with the same main language, is taken as the same group making a fresh room.
     def last_end(room):
         last = rounds_in[room['id']][-1]
@@ -345,7 +328,7 @@ def _sessions(rooms, rounds_in):
     def main_language(room):
         return (room['langs'].most_common(1) or [[None]])[0][0]
 
-    blind = sorted((room for room in played if not room['anon']), key=lambda r: rounds_in[r['id']][0]['start'])
+    blind = sorted(played, key=lambda r: rounds_in[r['id']][0]['start'])
     for i, b in enumerate(blind):
         for a in reversed(blind[:i]):
             gap = rounds_in[b['id']][0]['start'] - last_end(a)
@@ -370,6 +353,21 @@ def _sessions(rooms, rounds_in):
             current.append(rnd)
         sessions.append(current)
     return sessions
+
+
+def _phones(index, start, end):
+    """Phones that played, each counted once, without knowing which is which: a visit counts only if
+    the phone's game before it was earlier than this period."""
+    seen = [p for p in index.phones if start <= p['ts'] < end]
+    once = [p for p in seen if p['new_visit'] and (p['status'] == 'new' or p['ts'] - p['days'] * DAY < start)]
+    returning = sum(1 for p in once if p['status'] == 'returning')
+    first_hosts = [p for p in seen if p['hosting'] == 'first']
+    return {
+        'devices': len(once), 'returning_devices': returning, 'new_devices': len(once) - returning,
+        'first_time_hosts': len(first_hosts),
+        # Played in someone else's room first: on an earlier visit, or earlier the same night.
+        'players_turned_host': sum(1 for p in first_hosts if p['status'] == 'returning' or not p['new_visit']),
+    }
 
 
 def _players(rounds):
@@ -431,14 +429,20 @@ def _window(index, start, end, feedback):
     translated = Counter(j['translated'] for j in played_joins if j['translated'])
     task_sources = Counter((rounds_by_room[rs][0].get('task_source') or 'unknown') for rs in rounds_by_room)
 
-    # Devices: only rounds whose phones reported one count; earlier rounds are unknown, not new.
-    devices = set()
-    for rnd in rounds:
-        devices.update(rnd['anon'])
-    for j in played_joins:
-        if j['anon']:
-            devices.add(j['anon'])
-    returning = {d for d in devices if index.device_first_seen.get(d, start) < start}
+    # A list the host brought along: one of their own, a code, or a saved game link. Example lists and
+    # generator packs also log as applied lists, so they are left out.
+    first_by_room = [rs[0] for rs in rounds_by_room.values()]
+    brought = [rnd for rnd in first_by_room if rnd['task_list_via'] in BROUGHT_LIST_VIA]
+    # Rooms that typed tasks in the lobby: one person, or several. Older rounds have no count.
+    writers = [rnd['task_writers'] for rnd in first_by_room if type(rnd['task_writers']) is int and rnd['task_writers'] > 0]
+    list_use = {
+        'rooms': len(first_by_room), 'players': _players(rounds),
+        'brought_rooms': len(brought),
+        'brought_players': _players([rnd for first in brought for rnd in rounds_by_room[first['room']]]),
+        'wrote_alone': sum(1 for n in writers if n == 1), 'wrote_together': sum(1 for n in writers if n > 1),
+    }
+
+    phones = _phones(index, start, end)
 
     # Groups: rooms started from a group's link (old invite, saved game, welcome back card), and
     # the groups among them that played before on another day. Keyed by a hash of the group, no people.
@@ -465,8 +469,8 @@ def _window(index, start, end, feedback):
             'utc_offset_minutes': room['host_offset'],
             'in_app_share': round(sum(1 for p in room['participants'].values() if p['browser'] in IN_APP_BROWSERS)
                                   / len(room['participants']), 2) if room['participants'] else None,
-            'returning_devices': sum(1 for d in room['anon'] if index.device_first_seen.get(d, start) < start),
-            'devices': len(room['anon']),
+            'returning_devices': sum(1 for p in room['phones'] if p['status'] == 'returning'),
+            'devices': len(room['phones']),
             'task_source': rs[0].get('task_source') or 'unknown',
         })
 
@@ -477,7 +481,8 @@ def _window(index, start, end, feedback):
         'start': start, 'end': end,
         'totals': {
             'rounds': len(rounds), 'rooms_played': len(played_rooms), 'rooms_created': len(rooms),
-            'seats': seats, 'players': _players(rounds), 'devices': len(devices), 'returning_devices': len(returning),
+            'seats': seats, 'players': _players(rounds), 'devices': phones['devices'], 'returning_devices': phones['returning_devices'],
+            'first_time_hosts': phones['first_time_hosts'], 'players_turned_host': phones['players_turned_host'],
             'biggest_round': max((r['players'] for r in rounds), default=0),
             'median_round_seconds': round(statistics.median(durations)) if durations else None,
             'sessions': len(sessions), 'in_progress': in_progress,
@@ -507,6 +512,7 @@ def _window(index, start, end, feedback):
         'languages': _ranked(langs, 12),
         'translated': _ranked(translated),
         'task_sources': _ranked(task_sources),
+        'list_use': list_use,
         'entry_methods': _ranked(Counter(m for ts, m in index.entries if start <= ts < end)),
         'join_rejections': _ranked(Counter(r for ts, r in index.rejections if start <= ts < end)),
         'client_errors': [{'key': f'{kind} on {screen}' if screen else kind, 'count': count} for (kind, screen), count in
@@ -535,11 +541,6 @@ def build_report(index, now, feedback=()):
             rounds = [r for r in index.rounds.values() if start <= r['start'] < end]
             rooms_played = {r['room'] for r in rounds}
             created = sum(1 for room in index.rooms.values() if room['created'] and start <= room['created'] < end)
-            devices = set()
-            for r in rounds:
-                devices.update(r['anon'])
-            devices.update(j['anon'] for j in index.joins if j['anon'] and start <= j['ts'] < end and j['room'] in rooms_played)
-            returning = sum(1 for d in devices if index.device_first_seen.get(d, start) < start)
             rows.append({
                 'start': start, 'label': _day(start), 'rounds': len(rounds), 'rooms_played': len(rooms_played),
                 'rooms_created': created,
@@ -549,7 +550,7 @@ def build_report(index, now, feedback=()):
                 'no_data': index.first_event_at is None or end <= index.first_event_at,
                 'partial_start': index.first_event_at is not None and start < index.first_event_at < end,
                 'big_rounds': sum(1 for r in rounds if r['players'] >= 7),
-                'devices': len(devices), 'returning_devices': returning, 'new_devices': len(devices) - returning,
+                **_phones(index, start, end),
                 'partial': end > now,
             })
         return rows
@@ -566,7 +567,7 @@ def build_report(index, now, feedback=()):
     return {
         'built_at': now,
         'log_since': index.first_event_at,
-        'devices_since': index.first_device_at,
+        'devices_since': index.first_phone_at,
         'daily': series(day_starts, DAY),
         'weekly': series(week_starts, 7 * DAY),
         'windows': windows,

@@ -9,6 +9,7 @@ import { cardMessage, parseCards } from './utils/cardCopy';
 import { isMobile as isMobileDevice } from 'react-device-detect';
 import { getRoomCodeFromSearch, getEntryMethodFromSearch, getLinkTokenFromSearch, clearRoomCodeFromUrl } from './utils/inviteLinks';
 import { createDropTracker, installErrorReporting, sendClientMetric } from './utils/clientMetrics';
+import { reportRound } from './utils/playHistory';
 import { translateConflicts, translatedTo, watchForTranslation } from './utils/translateGuard';
 import { getLanguage, t } from './i18n';
 import './i18n/serverMessages';
@@ -142,6 +143,13 @@ export default function GameContext({ children }) {
 
     // Keep inRoomRef in sync so socket handlers (set up with [] deps) can read current value
     useEffect(() => { inRoomRef.current = inRoom; }, [inRoom]);
+
+    // New or returning phone, for the stats: only what utils/playHistory.js says, never an ID.
+    const playing = running && !!playerState?.username && !waitingForNextRound && !testMode;
+    useEffect(() => {
+        if (playing && connected && roundId) reportRound(socketRef.current, { roomCode, isHost: isRoomCreator });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [playing, connected, roundId]);
 
     useEffect(() => {
         if (hackTime <= 0) {

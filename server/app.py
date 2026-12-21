@@ -986,6 +986,29 @@ def clean_label(value, limit, pattern=r'[A-Za-z0-9_./:-]+'):
     return value[:limit] if isinstance(value, str) and re.fullmatch(pattern, value[:limit]) else None
 
 
+@socketio.on('phone_played')
+def handle_phone_played(data=None):
+    """A phone in a running round says if it has played before. It keeps its own history
+    (client/src/utils/playHistory.js) and sends no ID, so phones can be counted but not followed."""
+    game, _ = game_manager.get_game_by_sid(request.sid)
+    player = game.getPlayerBySid(request.sid) if game else None
+    if (not isinstance(data, dict) or not player or not game.game_running or game.test_mode
+            or data.get('status') not in PHONE_STATUSES):
+        return {'ok': False}
+    if player.player_id not in game.phones_reported:
+        game.phones_reported.add(player.player_id)
+        days = data.get('days_since_last')
+        record_usage('phone_played', game, player.player_id, status=data['status'],
+                     new_visit=data.get('new_visit') is True,
+                     days_since_last=days if data['status'] == 'returning' and type(days) is int and 0 <= days <= 90 else None,
+                     hosting=data.get('hosting') if data.get('hosting') in PHONE_HOSTING else 'unknown')
+    return {'ok': True}
+
+
+PHONE_STATUSES = ('new', 'returning', 'unknown')
+PHONE_HOSTING = ('no', 'first', 'again', 'unknown')
+
+
 @socketio.on('client_metric')
 def handle_client_metric(data=None):
     """Allowlisted signals only the browser sees: setup screens, end-screen taps, uncaught errors."""
@@ -2434,7 +2457,7 @@ def handle_save_game_link(data):
                                          if code else {})}
 
 
-TASK_LIST_VIA = ('preset', 'example', 'saved', 'code', 'generator')
+TASK_LIST_VIA = ('preset', 'example', 'saved', 'saved_game', 'code', 'generator')
 
 
 @socketio.on('apply_task_list_to_game')
@@ -2475,6 +2498,7 @@ def handle_apply_task_list_to_game(data):
     # How the host picked it, for the round stats (see docs/gameplay-metrics.md).
     picked_via = data.get('picked_via')
     game.task_list_via = picked_via if picked_via in TASK_LIST_VIA else 'saved'
+    game.clear_task_writing()
     
     # Also populate collaborative tasks so they show in the task editor
     game.collaborative_tasks = [dict(task, task_id=str(uuid4())) for task in task_list['tasks']]
@@ -2605,6 +2629,8 @@ def handle_add_example_tasks(data):
     game.collaborative_tasks = game.collaborative_tasks + [dict(task, task_id=str(uuid4())) for task in tasks]
     game.task_handler.tasks = [task.copy() for task in game.collaborative_tasks]
     game.task_list_applied = True
+    # Without this the round reads as a saved list the host brought along.
+    game.task_list_via = game.task_list_via or 'example'
     if not had:
         game.collaborative_task_list_code = None
         game.collaborative_task_list_name = task_list_manager.get_default_task_list_template(data.get('lang'))['name']
@@ -2684,6 +2710,9 @@ def handle_add_collaborative_task(data):
     
     # Add to collaborative tasks
     game.collaborative_tasks.append(task)
+    writer = game.getPlayerBySid(sid)
+    # The host counts as one writer whether or not their player exists yet.
+    game.note_task_written('host' if is_host else writer.player_id if writer else sid, is_host)
     
     # Broadcast to all players in the room
     min_tasks = get_min_tasks_needed(game)
@@ -2873,6 +2902,10 @@ def handle_save_collaborative_tasks(data):
             'updated': False,
             'is_owner': True
         }, room=room_code)
+        # Only a tap on Save or Save As New gets here; the auto-save updates an existing list above.
+        game.task_list_saved = True
+        record_usage('task_list_saved', game, how='lobby_copy' if force_new else 'lobby',
+                     task_count=len(game.collaborative_tasks))
         logger.info(f"Created collaborative task list {code} in room {room_code}")
     else:
         emit('error', {'message': 'Failed to save task list'})

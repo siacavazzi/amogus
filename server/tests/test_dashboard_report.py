@@ -30,19 +30,19 @@ class LogWriter:
         with open(self.path, 'a') as handle:
             handle.write(json.dumps({'event': event, 'timestamp': ts, 'event_id': str(self.count), **fields}) + '\n')
 
-    def room(self, rs, ts, device='mobile', source='google', offset=60, anon=None):
+    def room(self, rs, ts, device='mobile', source='google', offset=60):
         self.write('room_created', ts, room_session_id=rs, room_code=rs[:4].upper(),
                    acquisition={'source': source, 'landing_page': '/play'})
         self.write('host_entered', ts, room_session_id=rs, device_class=device, browser_family='chrome',
-                   device_lang='en-US', utc_offset_minutes=offset, **({'anon_device_id': anon} if anon else {}))
+                   device_lang='en-US', utc_offset_minutes=offset)
 
-    def join(self, rs, ts, participant, browser='safari', lang='nb-NO', anon=None):
+    def join(self, rs, ts, participant, browser='safari', lang='nb-NO'):
         self.write('player_joined', ts, room_session_id=rs, participant_id=participant, device_class='mobile',
-                   browser_family=browser, device_lang=lang, **({'anon_device_id': anon} if anon else {}))
+                   browser_family=browser, device_lang=lang)
 
-    def round(self, rs, rid, ts, players, end_state='victory', win='intruders_voted_out', outcome='completed', anon=(), group=None):
+    def round(self, rs, rid, ts, players, end_state='victory', win='intruders_voted_out', outcome='completed', group=None):
         self.write('round_started', ts, room_session_id=rs, round_id=rid, started_at=ts,
-                   player_count_at_start=players, task_source='generator', anon_device_ids=list(anon), **(group or {}))
+                   player_count_at_start=players, task_source='generator', **(group or {}))
         if outcome:
             self.write('round_ended', ts + 600, room_session_id=rs, round_id=rid, outcome=outcome,
                        ended_at=ts + 600, end_state=end_state, win_condition=win, duration_seconds=600)
@@ -111,21 +111,44 @@ class DashboardReportTests(unittest.TestCase):
         self.assertEqual(2, week['totals']['rooms_from_group_links'])
         self.assertEqual({'old_link': 1, 'saved_link': 1}, {row['key']: row['count'] for row in week['group_links']})
 
-    def test_rooms_sharing_devices_join_one_session_and_returning_devices_count(self):
+    def test_brought_lists_and_lobby_writing_are_counted_per_room(self):
         day = NOW - 86400
-        self.log.round('earlier', 'r0', NOW - 9 * 86400, 3, anon=['d1', 'x'])
-        self.log.room('room-a', day)
-        self.log.round('room-a', 'r1', day + 60, 3, anon=['d1', 'd2', 'd3'])
-        self.log.room('room-b', day + 1800)
-        self.log.round('room-b', 'r2', day + 1900, 3, anon=['d1', 'd2', 'd4'])
-        self.log.room('room-c', day + 1800)
-        self.log.round('room-c', 'r3', day + 1900, 3, anon=['d1', 'd9', 'd8'])  # only 1 shared phone
+        rooms = [('saved', 0, 4), ('code', 0, 6), ('example', 0, 5), (None, 1, 3), (None, 4, 8), (None, None, 3)]
+        for n, (via, writers, players) in enumerate(rooms):
+            self.log.room(f'room-{n}', day + n)
+            fields = {'task_list_via': via, **({} if writers is None else {'task_writers': writers})}
+            self.log.round(f'room-{n}', f'r{n}', day + n + 60, players, group=fields)
+        self.log.round('room-0', 'again', day + 2000, 7, group={'task_list_via': 'saved', 'task_writers': 0})
+        self.assertEqual({'rooms': 6, 'players': 32, 'brought_rooms': 2, 'brought_players': 13,
+                          'wrote_alone': 1, 'wrote_together': 1}, self.report()['windows']['7']['list_use'])
 
+    def phone(self, rs, ts, status, days=None, new_visit=True, hosting='no'):
+        self.log.write('phone_played', ts, room_session_id=rs, status=status, days_since_last=days,
+                       new_visit=new_visit, hosting=hosting)
+
+    def test_phones_count_once_per_period_without_an_id(self):
+        day = NOW - 86400
+        self.log.room('room-a', day)
+        self.log.round('room-a', 'r1', day + 60, 3)
+        self.phone('room-a', day + 60, 'new')
+        self.phone('room-a', day + 60, 'returning', days=20)
+        self.phone('room-a', day + 60, 'returning', days=2)      # Already counted earlier this week
+        self.phone('room-a', day + 60, 'unknown')
+        self.phone('room-a', day - 2 * 86400, 'new')             # That same phone, two days before
+        self.phone('room-a', day + 900, 'new', new_visit=False)  # Its second room of the night
         week = self.report()['windows']['7']
-        self.assertEqual(2, week['totals']['sessions'])
-        self.assertEqual(1.5, week['session_stats']['median_rounds'])
-        self.assertEqual(6, week['totals']['devices'])
-        self.assertEqual(1, week['totals']['returning_devices'])
+        self.assertEqual((3, 1), (week['totals']['devices'], week['totals']['returning_devices']))
+
+    def test_players_who_turn_host_are_counted(self):
+        day = NOW - 86400
+        self.log.room('room-a', day)
+        self.log.round('room-a', 'r1', day + 60, 3)
+        self.phone('room-a', day + 60, 'new', hosting='first')                    # Never played before hosting
+        self.phone('room-a', day + 60, 'returning', days=9, hosting='first')
+        self.phone('room-a', day + 60, 'new', new_visit=False, hosting='first')   # Played earlier tonight
+        self.phone('room-a', day + 60, 'returning', days=9, hosting='again')
+        totals = self.report()['windows']['7']['totals']
+        self.assertEqual((3, 2), (totals['first_time_hosts'], totals['players_turned_host']))
 
     def test_without_devices_a_quick_new_room_on_the_same_clock_and_language_continues_the_session(self):
         day = NOW - 86400

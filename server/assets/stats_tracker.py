@@ -240,6 +240,7 @@ class StatsTracker:
                 'task_source': game.task_source() if hasattr(game, 'task_source') else None,
                 'task_list_via': getattr(game, 'task_list_via', None) if getattr(game, 'task_list_applied', False) else None,
                 'setup_origin': getattr(game, 'setup_origin', None),
+                **(game.task_writing() if hasattr(game, 'task_writing') else {}),
                 **self._group_fields(game),
                 'acquisition': self.normalize_acquisition(getattr(game, 'acquisition', None)),
                 'first_task_seconds': None, 'last_gameplay_at': game.round_started_at,
@@ -385,6 +386,7 @@ class StatsTracker:
                           setup_origin=getattr(game, 'setup_origin', None),
                           task_source=game.task_source() if hasattr(game, 'task_source') else None,
                           task_list_via=getattr(game, 'task_list_via', None) if getattr(game, 'task_list_applied', False) else None,
+                          **(game.task_writing() if hasattr(game, 'task_writing') else {}),
                           has_reactor=bool(getattr(game, 'reactor_sid', None) or getattr(game, 'has_reactor', False)))
 
     # ---- end-of-round feedback ----

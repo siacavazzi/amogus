@@ -410,6 +410,7 @@ function GameConfigPage() {
         const code = readPendingSavedGame();
         if (!socket || !code || generatedDraft) return;
         clearPendingSavedGame();
+        pickedViaRef.current = 'saved_game';
         setTaskListLoading(true);
         setTaskListApplied(false);
         socket.emit('load_task_list', { code });

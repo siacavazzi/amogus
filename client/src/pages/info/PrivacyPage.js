@@ -29,6 +29,12 @@ function PrivacyPage() {
                         can see what works and fix what doesn't, and its request logs, which include IP addresses, are
                         kept for two weeks. We use no ads and no third-party tracking scripts.
                     </p>
+                    <p>
+                        To count how many players come back, your phone remembers when it last played. When a round
+                        starts it tells us only whether it is new or returning, how many days it has been, and
+                        whether it has hosted before. It sends no ID, so we can't tell which phone it is. Clearing
+                        this site's data in your browser erases it.
+                    </p>
 
                     <h2>Accounts</h2>
                     <p>
@@ -61,8 +67,8 @@ function PrivacyPage() {
                         called, votes). It never holds the other players' names or photos, the room code, or anything
                         about your phone. If you win a round award (a medal), your stats keep the medal's name and
                         when you won it, never what it was for or who else was in the game. Only you can see your
-                        stats, on <a href="/account/stats">My stats</a>. Nothing is recorded for anyone who isn't
-                        signed in. The medals on the end screen are worked out in memory for that round and are not
+                        stats, on <a href="/account/stats">My stats</a>. No stats like these are kept for anyone who
+                        isn't signed in. The medals on the end screen are worked out in memory for that round and are not
                         kept for anyone who isn't signed in.
                     </p>
 
