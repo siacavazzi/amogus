@@ -369,7 +369,7 @@ function Devices({ report, w }) {
   if (!report.devices_since) {
     return (
       <Card title="New and returning players">
-        <p className="adm-muted">Not measured yet. This panel fills in once phones start sending their anonymous device ID.</p>
+        <p className="adm-muted">Not measured yet. This panel fills in once phones start saying whether they have played before.</p>
       </Card>
     );
   }
@@ -388,7 +388,8 @@ function Devices({ report, w }) {
       lead={`${formatNumber(w.totals.devices)} phones played. ${formatNumber(w.totals.returning_devices)} of them (${percent(w.totals.returning_devices, w.totals.devices)}) had played before this period.`}
     >
       <ColumnChart columns={columns} series={[{ key: 'main', label: 'New' }, { key: 'second', label: 'Returning' }]} ariaLabel="New and returning phones per week" />
-      <p className="adm-note">Counted by anonymous device ID since {dayLabel(report.devices_since)}. Clearing the browser or switching from an app's browser to Safari makes a phone look new.</p>
+      <p className="adm-note">Each phone says for itself whether it has played before, with no ID, since {dayLabel(report.devices_since)}. Clearing the browser, a week away on Safari, or moving from an app's browser to Safari makes a phone look new.</p>
+      <p className="adm-note">{`${formatNumber(w.totals.first_time_hosts ?? 0)} phones hosted for the first time; ${formatNumber(w.totals.players_turned_host ?? 0)} of them had played in someone else's room before.`}</p>
     </Card>
   );
 }
@@ -482,7 +483,7 @@ function Report({ report, feedback }) {
           />
           <p className="adm-note">
             A session is one group's rounds with no gap over 2 hours.
-            {report.devices_since ? ' Rooms that share 2+ phones count as one session, since groups often make a new room instead of replaying.' : ' Without device IDs, a room started within 30 minutes of another room\'s last round, by a host on the same clock with the same main language, counts as the same session. That is an estimate.'}
+            {' A room started within 30 minutes of another room\'s last round, by a host on the same clock with the same main language, counts as the same session. That is an estimate.'}
           </p>
         </Card>
 

@@ -156,6 +156,7 @@ class Game:
         self.task_list_applied = False  # Track if a task list was explicitly applied
         self.task_list_via = None  # preset, example, saved, saved_game, code or generator (see app.TASK_LIST_VIA)
         self.clear_task_writing()
+        self.phones_reported = set()  # Player IDs whose phone already said new or returning
         self.task_list_saved = False  # Someone chose to save this room's tasks (not the auto-save)
         self.collaborative_task_list_code = None  # Code if collaborative tasks have been saved
         self.collaborative_task_list_name = None  # Name of the task list

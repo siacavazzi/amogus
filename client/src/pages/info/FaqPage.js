@@ -10,7 +10,7 @@ const FAQS = [
     },
     {
         q: 'Does Sus Party know who I am?',
-        a: 'Not unless you choose to sign in, and nobody needs to. So we can count how many players come back, your browser keeps a random code made up the first time you open a game. It is never stored with your name, photo, or account, and we never use it for ads or share it. Clearing your browser\u2019s site data gives you a new one.',
+        a: 'Not unless you choose to sign in, and nobody needs to. Your phone remembers when it last played, and when a round starts it tells us only whether it is new or returning, how many days it has been, and whether it has hosted before. It sends no ID, so we can count returning players without knowing who they are. Clearing your browser\u2019s site data erases it.',
     },
     {
         q: 'Is Sus Party free?',

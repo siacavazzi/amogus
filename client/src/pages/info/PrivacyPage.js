@@ -30,10 +30,10 @@ function PrivacyPage() {
                         kept for two weeks. We use no ads and no third-party tracking scripts.
                     </p>
                     <p>
-                        To count how many players come back, your browser also keeps a random code, and our game
-                        records note which codes played. It is never stored with a name, photo or account, and is
-                        not used for ads or shared. Clearing this site's data in your browser removes it, and a new
-                        one is made the next time you play.
+                        To count how many players come back, your phone remembers when it last played. When a round
+                        starts it tells us only whether it is new or returning, how many days it has been, and
+                        whether it has hosted before. It sends no ID, so we can't tell which phone it is. Clearing
+                        this site's data in your browser erases it.
                     </p>
 
                     <h2>Accounts</h2>

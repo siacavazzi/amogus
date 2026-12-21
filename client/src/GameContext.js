@@ -9,7 +9,7 @@ import { cardMessage, parseCards } from './utils/cardCopy';
 import { isMobile as isMobileDevice } from 'react-device-detect';
 import { getRoomCodeFromSearch, getEntryMethodFromSearch, getLinkTokenFromSearch, clearRoomCodeFromUrl } from './utils/inviteLinks';
 import { createDropTracker, installErrorReporting, sendClientMetric } from './utils/clientMetrics';
-import { readAnonDeviceId } from './utils/anonDeviceId';
+import { reportRound } from './utils/playHistory';
 import { translateConflicts, translatedTo, watchForTranslation } from './utils/translateGuard';
 import { getLanguage, t } from './i18n';
 import './i18n/serverMessages';
@@ -17,11 +17,6 @@ import { attachAccountSocket } from './account/accountStore';
 import { createRequestId, emitVolatileWithAck, SOCKET_COMMAND_TIMEOUT_MS } from './utils/socketCommand';
 import { takeCrashReport } from './components/CrashGuard';
 import { isPageHidden, rejoinPayload } from './utils/browserTab';
-
-function anonDeviceAuth() {
-    const { id, status } = readAnonDeviceId();
-    return { anon_device_id: id, anon_device_status: status };
-}
 
 // Allow URL param override for testing: ?mobile=true or ?mobile=false
 const urlParams = new URLSearchParams(window.location.search);
@@ -148,6 +143,13 @@ export default function GameContext({ children }) {
 
     // Keep inRoomRef in sync so socket handlers (set up with [] deps) can read current value
     useEffect(() => { inRoomRef.current = inRoom; }, [inRoom]);
+
+    // New or returning phone, for the stats: only what utils/playHistory.js says, never an ID.
+    const playing = running && !!playerState?.username && !waitingForNextRound && !testMode;
+    useEffect(() => {
+        if (playing && connected && roundId) reportRound(socketRef.current, { roomCode, isHost: isRoomCreator });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [playing, connected, roundId]);
 
     useEffect(() => {
         if (hackTime <= 0) {
@@ -627,8 +629,6 @@ export default function GameContext({ children }) {
         socketRef.current = io(ENDPOINT, {
             auth: (callback) => callback({
                 utc_offset_minutes: -new Date().getTimezoneOffset(),
-                // A random ID this browser keeps, so stats can count returning devices. See anonDeviceId.js.
-                ...anonDeviceAuth(),
                 // After a dropped socket: was the page hidden (phone locked) or offline when it dropped.
                 last_drop: dropTracker.report(),
                 // Set when a browser translator rewrote the page, so errors can be tied to it.

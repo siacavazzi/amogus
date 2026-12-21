@@ -96,30 +96,27 @@ Repeated task commands return the cached result and do not add another completio
 The card count includes accepted actions. Earlier card counts also included rejected attempts.
 The app log records socket exception tracebacks without the request payload.
 
-## Anonymous device ID
+## New and returning phones
 
-Room-scoped `participant_id` cannot follow a phone from one room to the next. To count new and returning players, and players who later host, each browser keeps a random UUID v4 in local storage under `sp_anon_device_id` (`client/src/utils/anonDeviceId.js`). It holds no name, account, or fingerprint. Clearing site data, a private tab, or another browser on the same phone gives a new ID, so counts are devices (browsers), not people.
+No ID follows a phone between rooms. Instead each browser keeps its own note in local storage (`sp_play_history`, `client/src/utils/playHistory.js`): when it last played, whether it has hosted, and its latest room code. When a round starts, the phone sends one `phone_played` event per room. The server ignores it in practice games.
 
-The phone sends the ID in the socket handshake. The server keeps it only if it is a well-formed v4 UUID.
+| Field | Meaning |
+| --- | --- |
+| `status` | `new`: this visit is the phone's first. `returning`: it played on an earlier visit. `unknown`: storage is blocked, left out of the dashboard counts |
+| `new_visit` | False when the phone already reported another room in this visit. Rounds less than 8 hours apart are one visit |
+| `days_since_last` | Whole days between this visit's start and the game before it, at most 90; empty for new phones |
+| `hosting` | `no`, `first` (never hosted before), `again`, or `unknown` |
 
-| Field | Where | Meaning |
-| --- | --- | --- |
-| `anon_device_id` | Every event sent from a socket | The device of the connection that sent the event (`connection_id`), like `os_family`. Read it from `host_entered` (the host's device) and `player_joined`, `player_reconnected`, `session_resumed` (the player's own device). In `player_died` or other events about someone else, it is the sender's device, not the subject's. |
-| `anon_device_status` | Every event sent from a socket | `created`: no ID was stored, so this page load made one (a new browser, or one whose storage was wiped). `stored`: read back from storage, a returning browser. `unsaved`: storage is blocked, so the ID lasts only for this page load. Compare `created` rates by `browser_family` to see in-app browsers losing storage. |
-| `anon_device_ids` | `round_started`, `round_ended`, `round_history` in `stats.json` | Sorted unique device IDs of the round's players: the start roster, plus late joiners at the end |
-| `host_anon_device_id` | Same | The host player's device |
-| `players_without_anon_device_id` | Same | Players on pages loaded before this change |
+To count each phone once in a period, take events with `new_visit` that are `new`, or whose `days_since_last` reaches back before the period started. A phone that played in someone else's room before hosting has `hosting: first` with `status: returning` or `new_visit: false`.
 
-Events from before this shipped have no device fields. Treat those rooms as unknown, not as new devices.
-This is not the `device_id` in local storage that owns saved task lists: that one acts as a key and stays out of the logs.
-The device ID is used only to count usage. It is not used for ads, shared, or joined to names. The older `completed_games` records leave it out, because they hold taunt text.
+Cleared site data, a private tab, another browser, or Safari's limit of 7 days without a visit makes a phone look new, so returning counts are a lower bound. A phone that finished a game before this shipped is recognised by its Welcome back note (`sus_last_game_v1`), if it still has one; other older phones count as new once. Everyone's first report can say `hosting: first`, since earlier hosting wasn't kept.
 
 ## Identity and limits
 
 New structured events and round history exclude names, photos, messages, raw task text, and IP addresses.
 The existing completed-game record retains its legacy fields for compatibility.
 Participant IDs use a hash with a room-specific salt. Connection IDs use a hash with a server-run salt.
-These IDs support analysis within a room. Use `anon_device_id` to count devices across rooms.
+These IDs support analysis within a room and do not count distinct people across rooms.
 The existing lifetime player-ID count also does not count distinct people.
 
 Connection metadata contains a coarse device class, OS family, browser family and the browser UTC offset, if available. Raw user agents are not stored.

@@ -35,6 +35,11 @@ test('the room writes its own tasks together and plays them', async ({ browser }
     const shown = await crewmate.getByTestId('current-task').textContent();
     expect(tasks.some(text => shown.includes(text)), `"${shown}" is one of the room's tasks`).toBe(true);
 
+    // Each phone noted that it played, once the server counted it (utils/playHistory.js), and only the host hosted.
+    for (const phone of phones) {
+        await expect.poll(() => phone.evaluate(() => JSON.parse(localStorage.getItem('sp_play_history'))?.hosted)).toBe(phone === host);
+    }
+
     h.expectNoPageErrors(phones);
 });
 

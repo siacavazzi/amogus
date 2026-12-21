@@ -72,7 +72,7 @@ describe('AdminDashboard', () => {
     expect(screen.getByRole('region', { name: 'Totals for the period' })).toHaveTextContent(/Rounds played8▲/);
     expect(screen.getByText(/\+4 vs previous 7 days/)).toBeInTheDocument();
     expect(screen.getByText('35% of phones played inside an app\'s browser.')).toBeInTheDocument();
-    expect(screen.getByText(/once phones start sending their anonymous device ID/)).toBeInTheDocument();
+    expect(screen.getByText(/once phones start saying whether they have played before/)).toBeInTheDocument();
     expect(screen.getByText(/2 of 9 rooms \(13 of 60 players\) used a list from before.*1 of 4 rooms had two or more people writing/)).toBeInTheDocument();
     expect(screen.getByText('YTXE')).toBeInTheDocument();
     expect(screen.getByText('Loved it')).toBeInTheDocument();
